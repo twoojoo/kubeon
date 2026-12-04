@@ -48,6 +48,7 @@ type App struct {
 
 	contexts   []string
 	cluster    *backend.Cluster
+	pfStates   map[string]string // last state seen per tunnel id (onForwardChange)
 	connecting string
 	connErr    error
 	namespaces []string
@@ -302,6 +303,8 @@ func (a *App) connect(kctx string) {
 				return
 			}
 			a.cluster, a.namespaces = c, nss
+			a.pfStates = nil
+			c.OnForwardChange(func(f backend.PortForward) { a.post(func() { a.onForwardChange(c, f) }) })
 			a.ensureResources()
 			a.ai.reset()
 			a.tabs, a.tabIdx = nil, 0

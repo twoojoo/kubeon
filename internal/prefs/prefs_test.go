@@ -170,3 +170,53 @@ func TestLastNamespace(t *testing.T) {
 		t.Fatal("back to all namespaces")
 	}
 }
+
+func TestPortForwardRetarget(t *testing.T) {
+	t.Setenv("KUBEON_CONFIG_DIR", t.TempDir())
+	p := Load()
+	pod := PortForward{Context: "c", GVR: "v1/pods", Path: "demo/web-5d6c76c8dc-x7k2p", Local: 8080, Remote: 8080}
+
+	// a named, unpinned pod tunnel pinned on its deployment: one entry, moved
+	p.SetPortForwardName(pod, "Web")
+	p.PinPortForwardAs(pod, "apps/v1/deployments", "demo/web", false)
+	ss := p.SavedForwards("c")
+	if len(ss) != 1 || ss[0].GVR != "apps/v1/deployments" || ss[0].Path != "demo/web" ||
+		!ss[0].AutoStart || ss[0].Name != "Web" || ss[0].Local != 8080 || ss[0].Exact {
+		t.Fatalf("pinned on workload: %+v", ss)
+	}
+
+	// "only this pod" keeps the pod, exact
+	other := pod
+	other.Path, other.Remote = "demo/db-0", 5432
+	p.PinPortForwardAs(other, "v1/pods", "demo/db-0", true)
+	got, ok := p.FindPortForward(other)
+	if !ok || !got.Exact || !got.AutoStart {
+		t.Fatalf("exact pod: %+v ok=%v", got, ok)
+	}
+
+	// a legacy entry (pinned on a pod now gone) re-attached to its workload;
+	// merged with an existing entry for that workload (name kept)
+	p.SavePortForward(PortForward{Context: "c", GVR: "v1/pods", Path: "demo/web-old-abcde", Local: 9000, Remote: 8080, AutoStart: true})
+	if !p.ReattachPortForward(PortForward{Context: "c", GVR: "v1/pods", Path: "demo/web-old-abcde", Remote: 8080}, "apps/v1/deployments", "demo/web") {
+		t.Fatal("reattach of a saved entry")
+	}
+	if p.ReattachPortForward(PortForward{Context: "c", GVR: "v1/pods", Path: "demo/nope", Remote: 1}, "apps/v1/deployments", "demo/x") {
+		t.Fatal("reattach of an unsaved entry")
+	}
+	ss = p.SavedForwards("c")
+	if len(ss) != 2 {
+		t.Fatalf("entries: %+v", ss)
+	}
+	web, _ := p.FindPortForward(PortForward{Context: "c", GVR: "apps/v1/deployments", Path: "demo/web", Remote: 8080})
+	if web.Local != 9000 || web.Name != "Web" || !web.AutoStart {
+		t.Fatalf("merged: %+v", web)
+	}
+
+	// Exact survives a save/load
+	if err := p.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := Load().FindPortForward(other); !ok || !got.Exact {
+		t.Fatalf("loaded: %+v ok=%v", got, ok)
+	}
+}
