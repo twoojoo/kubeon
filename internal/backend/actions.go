@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/yaml"
 
 	k9s "github.com/twoojoo/kubeon/third_party/k9s"
@@ -134,7 +135,11 @@ func (c *Cluster) Scale(gvr, path string, replicas int32) error {
 	}
 	ctx, cancel := timeoutCtx()
 	defer cancel()
-	return s.Scale(c.baseContext(ctx, client.NewGVR(gvr), "", path), path, replicas)
+	// Scale is a get-then-update of /scale: a controller writing the object
+	// in between (status, a previous scale) makes the update conflict.
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		return s.Scale(c.baseContext(ctx, client.NewGVR(gvr), "", path), path, replicas)
+	})
 }
 
 // Restart performs a rollout restart.
