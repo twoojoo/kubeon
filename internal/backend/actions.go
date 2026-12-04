@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/yaml"
 
 	k9s "github.com/twoojoo/kubeon/third_party/k9s"
@@ -109,9 +110,17 @@ func (c *Cluster) CanRestart(gvr string) bool {
 
 // Replicas returns current desired replicas.
 func (c *Cluster) Replicas(gvr, path string) (int32, error) {
-	r, ok := c.Accessor(gvr).(dao.ReplicasGetter)
-	if !ok {
+	a := c.Accessor(gvr)
+	if _, ok := a.(dao.Scalable); !ok {
 		return 0, fmt.Errorf("%s has no replicas", gvr)
+	}
+	r, ok := a.(dao.ReplicasGetter)
+	if !ok {
+		// k9s' Deployment/StatefulSet/ReplicaSet DAOs scale but don't read
+		// replicas: ask the /scale subresource through the generic Scaler.
+		s := new(dao.Scaler)
+		s.Init(c.factory, client.NewGVR(gvr))
+		r = s
 	}
 	ctx, cancel := timeoutCtx()
 	defer cancel()
@@ -126,7 +135,11 @@ func (c *Cluster) Scale(gvr, path string, replicas int32) error {
 	}
 	ctx, cancel := timeoutCtx()
 	defer cancel()
-	return s.Scale(c.baseContext(ctx, client.NewGVR(gvr), "", path), path, replicas)
+	// Scale is a get-then-update of /scale: a controller writing the object
+	// in between (status, a previous scale) makes the update conflict.
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		return s.Scale(c.baseContext(ctx, client.NewGVR(gvr), "", path), path, replicas)
+	})
 }
 
 // Restart performs a rollout restart.
