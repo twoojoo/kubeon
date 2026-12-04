@@ -29,7 +29,7 @@ Native Kubernetes IDE (Lens-like) in Go: Gio UI + vendored k9s engine.
   the updater reads its latest release. Creating public repos/surfaces is the user's call.
 - `scripts/notices.sh` builds THIRD_PARTY_NOTICES.txt (k9s is inside our module: added by hand).
 - `make package-linux` (Docker), `make package-windows` (cross, pure Go), `make package-macos` (Mac only;
-  never verified locally — CI `macos-14` job is the only check). Output in `dist/`.
+  never verified locally — CI `macos-15` job is the only check). Output in `dist/`.
 - Smoke-testing a release binary locally: always `env -u KUBECONFIG`, explicit
   `--kubeconfig .dev/kubeconfig --context kind-kubeon-dev`, `KUBEON_CONFIG_DIR`/`KUBECACHEDIR` under `.dev/`.
 - Windows: unit/headless tests run under wine (`GOOS=windows go test -c`, `WINEPREFIX=.dev/wine`); real
