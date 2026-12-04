@@ -50,17 +50,22 @@ func (a *App) startSavedForwards(c *backend.Cluster) {
 	}
 	go func() {
 		var opened, failed []string
+		var moved []movedForward
 		for _, f := range todo {
-			if pf, err := c.PortForward(f.GVR, f.Path, f.Local, f.Remote); err != nil {
+			if pf, err := c.PortForwardTo(savedTarget(f), f.Local, f.Remote); err != nil {
 				failed = append(failed, fmt.Sprintf("%s (%v)", a.forwardTitle(f, fmt.Sprintf("%s:%d", f.Path, f.Remote)), err))
 			} else {
 				opened = append(opened, a.forwardTitle(f, pf.String()))
+				if pf.Moved {
+					moved = append(moved, movedForward{f, pf})
+				}
 			}
 		}
 		a.post(func() {
 			if a.cluster != c {
 				return
 			}
+			reattached := a.reattachForwards(moved)
 			if len(failed) > 0 {
 				a.flash("Pinned port-forwards failed: "+strings.Join(failed, "; "), true)
 			}
@@ -68,6 +73,9 @@ func (a *App) startSavedForwards(c *backend.Cluster) {
 				return
 			}
 			msg := fmt.Sprintf("Opened %d pinned tunnel(s): %s", len(opened), strings.Join(opened, ", "))
+			if reattached != "" {
+				msg += ". " + reattached
+			}
 			if a.protected() {
 				a.onHealth([]backend.HealthEvent{{Severity: backend.SevWarn, Title: "Tunnels opened on " + c.Context,
 					Body: strings.Join(opened, "\n"), At: time.Now()}})
@@ -75,6 +83,69 @@ func (a *App) startSavedForwards(c *backend.Cluster) {
 			a.flash(msg, false)
 		})
 	}()
+}
+
+// savedTarget is where a saved tunnel points.
+func savedTarget(f prefs.PortForward) backend.ForwardTarget {
+	return backend.ForwardTarget{GVR: f.GVR, Path: f.Path, Exact: f.Exact}
+}
+
+// movedForward is a saved tunnel whose pod was gone: it was opened on the
+// workload guessed from the pod's name.
+type movedForward struct {
+	saved prefs.PortForward
+	pf    *backend.PortForward
+}
+
+// reattachForwards moves the saved entries of moved tunnels to their
+// workload; it returns the message telling so ("" if none moved).
+func (a *App) reattachForwards(moved []movedForward) string {
+	if len(moved) == 0 {
+		return ""
+	}
+	var msgs []string
+	for _, m := range moved {
+		if a.prefs.ReattachPortForward(m.saved, m.pf.GVR, m.pf.Target) {
+			msgs = append(msgs, fmt.Sprintf("%s → %s %s", m.saved.Path, kindLabel(m.pf.GVR), m.pf.Target))
+		}
+	}
+	if len(msgs) == 0 {
+		return ""
+	}
+	if err := a.prefs.Save(); err != nil {
+		a.flash("save preferences: "+err.Error(), true)
+		return ""
+	}
+	return "Saved tunnels re-attached (their pod was gone): " + strings.Join(msgs, ", ")
+}
+
+// kindLabel is the lower-case singular kind of gvr ("deployment").
+func kindLabel(gvr string) string { return singular(strings.ToLower(titleFor(gvr))) }
+
+// onForwardChange reports tunnel state changes (from the backend): the
+// panel follows them; a tunnel re-opened on another pod or given up is told.
+func (a *App) onForwardChange(c *backend.Cluster, f backend.PortForward) {
+	if a.cluster != c {
+		return
+	}
+	if p, ok := a.overlay.(*PortForwardPanel); ok {
+		p.reload()
+	}
+	prev := a.pfStates[f.ID]
+	if a.pfStates == nil {
+		a.pfStates = map[string]string{}
+	}
+	a.pfStates[f.ID] = f.State
+	title := a.forwardTitle(forwardRef(c.Context, f.GVR, f.Target, f.Local, f.Remote), fmt.Sprintf("localhost:%d", f.Local))
+	switch {
+	case f.State == backend.ForwardLost:
+		delete(a.pfStates, f.ID)
+		a.flash(fmt.Sprintf("Tunnel %s closed: no pod to reconnect to (%s)", title, f.Err), true)
+	case f.State == backend.ForwardReconnecting && prev != backend.ForwardReconnecting:
+		a.flash(fmt.Sprintf("Tunnel %s: pod gone, reconnecting…", title), false)
+	case f.State == backend.ForwardActive && prev == backend.ForwardReconnecting:
+		a.flash(fmt.Sprintf("Tunnel %s re-connected to pod %s", title, f.Pod), false)
+	}
 }
 
 // confirmForward opens a tunnel; on protected contexts it asks first (no
@@ -203,9 +274,14 @@ func (p *PortForwardPanel) Layout(gtx C) D {
 			r.name.SetText(r.savedName()) // follow the saved value (after a reload, or a trim)
 		}
 		if r.pin.Clicked(gtx) {
-			a.prefs.TogglePinPortForward(forwardRef(c.Context, gvr, path, local, remote))
-			p.save()
-			p.reload()
+			ref := forwardRef(c.Context, gvr, path, local, remote)
+			if gvr == podGVR && (r.saved == nil || (!r.saved.AutoStart && !r.saved.Exact)) {
+				p.choosePinTarget(r, ref)
+			} else {
+				a.prefs.TogglePinPortForward(ref)
+				p.save()
+				p.reload()
+			}
 		}
 		if r.toggle.Clicked(gtx) {
 			if r.active != nil {
@@ -214,11 +290,20 @@ func (p *PortForwardPanel) Layout(gtx C) D {
 			} else {
 				a.confirmForward(path, remote, func() {
 					a.overlay = p // back to the panel after a confirmation
+					t := backend.ForwardTarget{GVR: gvr, Path: path}
+					saved := r.saved
+					if saved != nil {
+						t = savedTarget(*saved)
+					}
 					go func() {
-						_, err := c.PortForward(gvr, path, local, remote)
+						pf, err := c.PortForwardTo(t, local, remote)
 						a.post(func() {
 							if err != nil {
 								a.flash("port-forward: "+err.Error(), true)
+							} else if pf.Moved && saved != nil && a.cluster == c {
+								if msg := a.reattachForwards([]movedForward{{*saved, pf}}); msg != "" {
+									a.flash(msg, false)
+								}
 							}
 							p.reload()
 						})
@@ -263,6 +348,79 @@ func (p *PortForwardPanel) Layout(gtx C) D {
 		})
 	})
 }
+
+// podGVR is the pods resource.
+const podGVR = "v1/pods"
+
+// choosePinTarget pins a tunnel opened on a pod: on the pod's workload
+// (recommended: it survives restarts and rollouts), on a service selecting
+// the pod, or only on this pod. A pod without either is pinned as is.
+func (p *PortForwardPanel) choosePinTarget(r *pfRow, ref prefs.PortForward) {
+	a, c := p.app, p.app.cluster
+	id := ""
+	if r.active != nil {
+		id = r.active.ID
+	}
+	pod := ref.Path
+	if r.active != nil {
+		pod = r.active.Pod
+	}
+	go func() {
+		owner, hasOwner := c.ForwardOwner(pod)
+		svcs := c.ForwardServices(pod)
+		a.post(func() {
+			if a.stale(c) {
+				return
+			}
+			if !hasOwner && len(svcs) == 0 {
+				a.prefs.TogglePinPortForward(ref)
+				p.save()
+				p.reload()
+				return
+			}
+			var items []string
+			targets := map[string]backend.ForwardTarget{}
+			add := func(item string, t backend.ForwardTarget) {
+				items = append(items, item)
+				targets[item] = t
+			}
+			if hasOwner {
+				add(fmt.Sprintf("%s %s  ·  recommended: any of its pods, follows restarts and rollouts", titleKind(owner.GVR), owner.Path), owner)
+			}
+			for _, s := range svcs {
+				add(fmt.Sprintf("Service %s  ·  any pod the service selects", s), backend.ForwardTarget{GVR: "v1/services", Path: s})
+			}
+			add(fmt.Sprintf("Only this pod  ·  %s, never moved to another pod", ref.Path), backend.ForwardTarget{GVR: podGVR, Path: ref.Path, Exact: true})
+			pk := newPicker(a, fmt.Sprintf("Pin tunnel localhost:%d → :%d to…", ref.Local, ref.Remote), items, false, func(s string) {
+				t, ok := targets[s]
+				if !ok || a.stale(c) {
+					return
+				}
+				a.prefs.PinPortForwardAs(ref, t.GVR, t.Path, t.Exact)
+				p.save()
+				a.overlay = p
+				p.reload()
+				if id == "" {
+					return
+				}
+				go func() {
+					err := c.RetargetForward(id, t)
+					a.post(func() {
+						if err != nil {
+							a.flash("port-forward: "+err.Error(), true)
+						}
+						p.reload()
+					})
+				}()
+			})
+			pk.icon = icBookmark
+			a.overlay = pk
+		})
+	}()
+}
+
+// titleKind is the singular kind of gvr, capitalised ("Deployment").
+func titleKind(gvr string) string { return singular(titleFor(gvr)) }
 
 func (p *PortForwardPanel) save() {
 	if err := p.app.prefs.Save(); err != nil {
@@ -315,8 +473,20 @@ func (p *PortForwardPanel) layoutRow(gtx C, r *pfRow) D {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return insetHV(10, 8).Layout(gtx, func(gtx C) D {
 				st, sc := "stopped", pal.TextDim
-				if r.active != nil {
+				if f := r.active; f != nil {
 					st, sc = "active", pal.Ok
+					if f.Pod != path {
+						st += " on pod " + shortName(f.Pod)
+					}
+					if f.State == backend.ForwardReconnecting {
+						st, sc = "reconnecting…", pal.Warn
+						if f.Err != "" {
+							st += " (" + f.Err + ")"
+						}
+					}
+				}
+				if r.saved != nil && r.saved.Exact {
+					st += " · only this pod"
 				}
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx C) D { return dot(gtx, sc, 8) }),

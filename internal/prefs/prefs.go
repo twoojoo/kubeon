@@ -34,6 +34,9 @@ type PortForward struct {
 	Remote    int    `json:"remote"`
 	AutoStart bool   `json:"autoStart"`
 	Name      string `json:"name,omitempty"` // user label
+	// Exact keeps a tunnel saved on a pod on that pod: it is never moved to
+	// another pod of its workload (set when the user pins "only this pod").
+	Exact bool `json:"exact,omitempty"`
 }
 
 // MaxForwardName is the longest tunnel name kept.
@@ -223,6 +226,42 @@ func (p *Prefs) TogglePinPortForward(f PortForward) bool {
 		p.SavePortForward(cur)
 		return cur.AutoStart
 	}
+}
+
+// PinPortForwardAs pins tunnel f on another target: its workload, a service,
+// or exactly its pod. The entry saved for f, if any, moves there with its
+// name.
+func (p *Prefs) PinPortForwardAs(f PortForward, gvr, path string, exact bool) {
+	if cur, ok := p.FindPortForward(f); ok {
+		p.RemovePortForward(cur)
+		f = cur
+	}
+	f.AutoStart = true
+	p.moveForward(f, gvr, path, exact)
+}
+
+// ReattachPortForward moves the entry saved for f, whose pod is gone, to the
+// workload gvr/path, keeping its name and pin. It reports whether f was saved.
+func (p *Prefs) ReattachPortForward(f PortForward, gvr, path string) bool {
+	cur, ok := p.FindPortForward(f)
+	if !ok {
+		return false
+	}
+	p.RemovePortForward(cur)
+	p.moveForward(cur, gvr, path, false)
+	return true
+}
+
+// moveForward saves f under gvr/path, merged with an entry already there.
+func (p *Prefs) moveForward(f PortForward, gvr, path string, exact bool) {
+	f.GVR, f.Path, f.Exact = gvr, path, exact
+	if prev, ok := p.FindPortForward(f); ok {
+		if f.Name == "" {
+			f.Name = prev.Name
+		}
+		f.AutoStart = f.AutoStart || prev.AutoStart
+	}
+	p.SavePortForward(f)
 }
 
 // ForwardLabel is the user's name of tunnel f, or "".

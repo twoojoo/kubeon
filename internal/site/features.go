@@ -59,13 +59,15 @@ var features = []Feature{
 	{
 		Slug: "port-forward", Name: "Port-forward manager",
 		Title:       "Kubernetes port-forward manager with pinned tunnels — Kubeon",
-		Description: "Port-forward Kubernetes pods, deployments and services from a desktop app: named tunnels, pinned tunnels reopened on connect, open in the browser.",
+		Description: "Port-forward Kubernetes pods, deployments and services: tunnels that reconnect when their pod is replaced, named and pinned tunnels reopened on connect.",
 		Intro: []string{
 			"Press Shift+F on a pod, deployment or service to open a tunnel, like kubectl port-forward. Every open tunnel is listed in the port-forward manager (pf in the command palette, or the tunnel counter in the status bar).",
 			"Tunnels can be named and pinned: pinned tunnels are reopened every time you connect to the context. They follow the resource, so a tunnel to a deployment survives pod restarts.",
+			"An open tunnel whose pod is replaced (rollout, restart, eviction) reconnects to another pod of the same workload on the same local port. Pinning a tunnel opened on a pod asks what to pin it to: its workload, a service selecting it, or only that pod.",
 		},
 		Highlights: []string{
 			"Tunnels to pods, deployments and services.",
+			"Automatic reconnection on the same local port when the pod goes away, with the tunnel's state in the manager.",
 			"Names for tunnels, shown in messages and notifications.",
 			"Pinned tunnels reopened on connect, announced in the notification bell.",
 			"Open a tunnel in the browser with one click.",
