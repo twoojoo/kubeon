@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/twoojoo/kubeon/third_party/k9s/client"
+	"github.com/twoojoo/kubeon/third_party/k9s/model1"
 	"github.com/twoojoo/kubeon/third_party/k9s/slogs"
 	"github.com/twoojoo/kubeon/third_party/k9s/vul"
 	"github.com/derailed/tview"
@@ -193,6 +194,11 @@ func ToAge(t metav1.Time) string {
 	return duration.HumanDuration(time.Since(t.Time))
 }
 
+// stashAge records the timestamp on the row so AGE can be sorted without the humanized string.
+func stashAge(r *model1.Row, t metav1.Time) {
+	r.Age = t.Time
+}
+
 func toAgeHuman(s string) string {
 	if s == "" {
 		return UnknownValue
@@ -231,39 +237,6 @@ func mapToStr(m map[string]string) string {
 	}
 
 	return string(bb)
-}
-
-func mapToIfc(m any) (s string) {
-	if m == nil {
-		return ""
-	}
-
-	mm, ok := m.(map[string]any)
-	if !ok {
-		return ""
-	}
-	if len(mm) == 0 {
-		return ""
-	}
-
-	kk := make([]string, 0, len(mm))
-	for k := range mm {
-		kk = append(kk, k)
-	}
-	sort.Strings(kk)
-
-	for i, k := range kk {
-		str, ok := mm[k].(string)
-		if !ok {
-			continue
-		}
-		s += k + "=" + str
-		if i < len(kk)-1 {
-			s += " "
-		}
-	}
-
-	return
 }
 
 func toMu(v int64) string {
