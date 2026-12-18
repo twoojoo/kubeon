@@ -7,7 +7,7 @@ import (
 
 // handleKeys implements k9s-style global shortcuts. Letter shortcuts are
 // only active while no text input (filter, editor, terminal) has focus.
-func (a *App) handleKeys(gtx C) {
+func (a *session) handleKeys(gtx C) {
 	filters := []event.Filter{
 		key.Filter{Name: key.NameEscape},
 		key.Filter{Name: "K", Required: key.ModShortcut},
@@ -20,6 +20,9 @@ func (a *App) handleKeys(gtx C) {
 		key.Filter{Name: "+", Required: key.ModShortcut, Optional: key.ModShift},
 		key.Filter{Name: "-", Required: key.ModShortcut},
 		key.Filter{Name: "0", Required: key.ModShortcut},
+	}
+	for i := range min(9, len(a.sessions)) {
+		filters = append(filters, key.Filter{Name: key.Name(itoa(i + 1)), Required: key.ModShortcut})
 	}
 	nav := a.cluster != nil && !a.textFocused(gtx)
 	if nav {
@@ -62,7 +65,7 @@ func (a *App) handleKeys(gtx C) {
 	}
 }
 
-func (a *App) onKey(gtx C, e key.Event, nav bool) {
+func (a *session) onKey(gtx C, e key.Event, nav bool) {
 	v := a.view
 	ctrl := e.Modifiers.Contain(key.ModCtrl)
 	sc := e.Modifiers.Contain(key.ModShortcut)
@@ -93,8 +96,10 @@ func (a *App) onKey(gtx C, e key.Event, nav bool) {
 			a.cycleTab(1)
 		}
 	case e.Modifiers.Contain(key.ModShortcut) && e.Name == ",":
-		a.overlay = newPrefsPanel(a)
-	case !nav:
+		a.openOverlay(newPrefsPanel(a))
+	case sc && len(e.Name) == 1 && e.Name[0] >= '1' && e.Name[0] <= '9':
+		a.switchIndex(int(e.Name[0] - '1'))
+	case !nav || !a.active(): // also: the cluster changed within this frame
 		return
 	case a.page == xrayPage && e.Name != ":" && e.Name != ";" && e.Name != "N" && e.Name != "0" && e.Name != "A":
 		if e.Name == "B" {
@@ -182,7 +187,7 @@ func (a *App) onKey(gtx C, e key.Event, nav bool) {
 	}
 }
 
-func (a *App) escape(gtx C) {
+func (a *session) escape(gtx C) {
 	switch {
 	case a.overlay != nil:
 		a.overlay = nil

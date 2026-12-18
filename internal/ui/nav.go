@@ -10,7 +10,7 @@ type navState struct {
 
 const xrayPage = "xray"
 
-func (a *App) current() navState {
+func (a *session) current() navState {
 	st := navState{page: a.page}
 	switch a.page {
 	case xrayPage:
@@ -23,7 +23,7 @@ func (a *App) current() navState {
 }
 
 // show opens a page without touching the history stack.
-func (a *App) show(st navState) {
+func (a *session) show(st navState) {
 	if a.cluster == nil {
 		return
 	}
@@ -69,10 +69,13 @@ func (a *App) show(st navState) {
 			a.sidebar.active = st.gvr
 		}
 	}
+	if !a.active() {
+		a.pause() // connected in the background
+	}
 }
 
 // drill opens st and remembers where we came from (Esc / back goes back).
-func (a *App) drill(st navState) {
+func (a *session) drill(st navState) {
 	a.navStack = append(a.navStack, a.current())
 	if len(a.navStack) > 32 {
 		a.navStack = a.navStack[1:]
@@ -81,7 +84,7 @@ func (a *App) drill(st navState) {
 }
 
 // back returns to the previous page; false when there is none.
-func (a *App) back() bool {
+func (a *session) back() bool {
 	n := len(a.navStack)
 	if n == 0 {
 		return false

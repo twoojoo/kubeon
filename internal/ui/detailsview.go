@@ -18,12 +18,12 @@ import (
 // detailsView renders backend.Details: sections with key/value grids, label
 // chips, small tables and container cards. Links open the target resource.
 type detailsView struct {
-	app   *App
+	app   *session
 	links map[string]*widget.Clickable
 	list  widget.List
 }
 
-func newDetailsView(a *App) *detailsView {
+func newDetailsView(a *session) *detailsView {
 	d := &detailsView{app: a, links: map[string]*widget.Clickable{}}
 	d.list.Axis = layout.Vertical
 	return d
@@ -46,11 +46,11 @@ func toneColor(t backend.Tone, def colorNRGBA) colorNRGBA {
 }
 
 // followLink navigates to a linked resource and opens its details.
-func (a *App) followLink(l *backend.Link) {
+func (a *session) followLink(l *backend.Link) {
 	if l == nil || l.GVR == "" {
 		return
 	}
-	if backend.IsNamespaced(l.GVR) {
+	if a.cluster.IsNamespaced(l.GVR) {
 		if i := strings.IndexByte(l.Path, '/'); i > 0 {
 			a.ns = l.Path[:i]
 		}

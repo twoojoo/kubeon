@@ -43,7 +43,7 @@ func TestVTColor(t *testing.T) {
 }
 
 func TestPickerFilterPrefersPrefix(t *testing.T) {
-	p := newPicker(&App{}, "t", []string{"Endpoint Slices", "Deployments", "DaemonSets"}, false, nil)
+	p := newPicker(&session{App: &App{}}, "t", []string{"Endpoint Slices", "Deployments", "DaemonSets"}, false, nil)
 	p.editor.SetText("de")
 	p.refilter()
 	if len(p.matches) == 0 || p.items[p.matches[0]] != "Deployments" {
@@ -75,5 +75,17 @@ func TestUIScaleClamp(t *testing.T) {
 	}
 	if got := prefs.Load().UIScale; got != 1 {
 		t.Errorf("saved scale %v", got)
+	}
+}
+
+func TestDistinctInitials(t *testing.T) {
+	ctxs := []string{"arn:aws:eks:eu-west-1:123:cluster/shop-prod", "arn:aws:eks:eu-west-1:123:cluster/shop-staging", "arn:aws:eks:eu-west-1:123:cluster/shop"}
+	for i, want := range []string{"P", "S", "AA"} {
+		if got := distinctInitials(ctxs[i], ctxs); got != want {
+			t.Errorf("%s: %q, want %q", ctxs[i], got, want)
+		}
+	}
+	if got := distinctInitials("my-cluster", []string{"my-cluster"}); got != "MC" {
+		t.Errorf("single context: %q", got)
 	}
 }

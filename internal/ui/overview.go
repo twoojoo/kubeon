@@ -22,7 +22,7 @@ const overviewGVR = "overview"
 
 // OverviewView is the Lens-like cluster dashboard.
 type OverviewView struct {
-	app     *App
+	app     *session
 	data    *backend.Overview
 	cancel  context.CancelFunc
 	list    widget.List
@@ -32,7 +32,7 @@ type OverviewView struct {
 	warnCl  map[string]*widget.Clickable // by warning identity: rows reorder on refresh
 }
 
-func newOverview(a *App) *OverviewView {
+func newOverview(a *session) *OverviewView {
 	o := OverviewView{app: a}
 	o.list.Axis = layout.Vertical
 	return &o
@@ -333,16 +333,16 @@ func (o *OverviewView) phases(gtx C, d *backend.Overview) D {
 }
 
 // warningTarget maps "Kind/name" + namespace to a gvr and path.
-func warningTarget(w *backend.EventInfo) (string, string, bool) {
+func (o *OverviewView) warningTarget(w *backend.EventInfo) (string, string, bool) {
 	kind, name, ok := strings.Cut(w.Object, "/")
 	if !ok {
 		return "", "", false
 	}
-	gvr, ok := backend.LookupAlias(kind)
+	gvr, ok := o.app.cluster.LookupAlias(kind)
 	if !ok {
 		return "", "", false
 	}
-	if backend.IsNamespaced(gvr) && w.Namespace != "" {
+	if o.app.cluster.IsNamespaced(gvr) && w.Namespace != "" {
 		return gvr, w.Namespace + "/" + name, true
 	}
 	return gvr, name, true
@@ -361,7 +361,7 @@ func (o *OverviewView) warning(gtx C, i int, w *backend.EventInfo) D {
 		cl = new(widget.Clickable)
 		o.warnCl[k] = cl
 	}
-	gvr, path, linkable := warningTarget(w)
+	gvr, path, linkable := o.warningTarget(w)
 	if linkable && cl.Clicked(gtx) {
 		o.app.goTo(gvr, path)
 	}

@@ -573,7 +573,7 @@ func (a *APIClient) SwitchContext(name string) error {
 		return err
 	}
 	a.reset()
-	ResetMetrics()
+	DropMetrics(a)
 	a.config = NewConfig(a.config.flags)
 	if !a.CheckConnectivity() {
 		slog.Warn("SwitchContext: connectivity check failed", slogs.Context, name)

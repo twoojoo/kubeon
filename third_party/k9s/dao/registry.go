@@ -57,6 +57,36 @@ func (m ResourceMetas) clear() {
 // MetaAccess tracks resources metadata.
 var MetaAccess = NewMeta()
 
+// kubeon: resource metadata per factory, so that several clusters can be open
+// at the same time (they don't have the same resources).
+var (
+	factoryMetasMx sync.RWMutex
+	factoryMetas   = map[Factory]*Meta{}
+)
+
+// MetaOf returns the resource metadata of a factory's cluster (MetaAccess when
+// none was registered).
+func MetaOf(f Factory) *Meta {
+	factoryMetasMx.RLock()
+	defer factoryMetasMx.RUnlock()
+	if m, ok := factoryMetas[f]; ok {
+		return m
+	}
+
+	return MetaAccess
+}
+
+// SetMeta registers the resource metadata of a factory (nil forgets them).
+func SetMeta(f Factory, m *Meta) {
+	factoryMetasMx.Lock()
+	defer factoryMetasMx.Unlock()
+	if m == nil {
+		delete(factoryMetas, f)
+		return
+	}
+	factoryMetas[f] = m
+}
+
 // Meta represents available resource metas.
 type Meta struct {
 	resMetas ResourceMetas

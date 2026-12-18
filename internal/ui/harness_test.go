@@ -28,7 +28,7 @@ import (
 // cluster and lets tests inject input and capture PNG screenshots.
 type harness struct {
 	t    *testing.T
-	a    *App
+	a    *session // the cluster on screen at start (App through it)
 	win  *headless.Window
 	r    input.Router
 	ops  op.Ops
@@ -59,7 +59,10 @@ func newHarness(t *testing.T, opts Options) *harness {
 	}
 	h := harness{t: t, win: win, size: size, dir: filepath.Join("..", "..", ".dev", "shots")}
 	_ = os.MkdirAll(h.dir, 0o755)
-	h.a = newApp(opts, nil)
+	if os.Getenv("KUBEON_CONFIG_DIR") == "" { // never the user's settings
+		t.Setenv("KUBEON_CONFIG_DIR", t.TempDir())
+	}
+	h.a = newApp(opts, nil).cur
 	h.a.start()
 	t.Cleanup(func() {
 		h.a.shutdown()

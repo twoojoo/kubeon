@@ -20,7 +20,7 @@ func TestUIUpdateDialog(t *testing.T) {
 		Notes: "## What's new\n\n- Rollout history with diffs\n- Faster tables on big clusters\n\n**Fixes**: log streaming of Istio pods."}
 	a.upd.plan = update.Plan{Kind: update.KindAppImage, Target: "/tmp/none"}
 	a.upd.downloading, a.upd.done, a.upd.total = true, 12<<20, 36<<20
-	a.overlay = newUpdateDialog(a)
+	a.overlay = newUpdateDialog(a.App)
 	h.settle(120 * time.Millisecond)
 	h.shot("61-update-dialog")
 

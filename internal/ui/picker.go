@@ -16,7 +16,7 @@ import (
 
 // Picker is a filterable list overlay (namespaces, contexts, command palette).
 type Picker struct {
-	app       *App
+	app       *session
 	title     string
 	items     []string
 	matches   []int
@@ -34,7 +34,7 @@ type Picker struct {
 	tag    int
 }
 
-func newPicker(a *App, title string, items []string, allowFree bool, onPick func(string)) *Picker {
+func newPicker(a *session, title string, items []string, allowFree bool, onPick func(string)) *Picker {
 	p := Picker{app: a, title: title, items: items, allowFree: allowFree, onPick: onPick, lastQ: "\x00"}
 	p.editor.SingleLine = true
 	p.editor.Submit = true
@@ -231,7 +231,7 @@ func (p *Picker) Layout(gtx C) D {
 
 // Confirm is a yes/no modal with optional boolean options.
 type Confirm struct {
-	app        *App
+	app        *session
 	title, msg string
 	danger     bool
 	optLabels  []string
@@ -261,7 +261,7 @@ func (c *Confirm) accept() {
 }
 
 // newConfirm: danger dialogs offer a single "force" option.
-func newConfirm(a *App, title, msg string, danger bool, onOK func(bool)) *Confirm {
+func newConfirm(a *session, title, msg string, danger bool, onOK func(bool)) *Confirm {
 	var labels []string
 	if danger && title == "Delete" {
 		labels = []string{"Force (grace 0)"}
@@ -271,7 +271,7 @@ func newConfirm(a *App, title, msg string, danger bool, onOK func(bool)) *Confir
 	})
 }
 
-func newConfirmOpts(a *App, title, msg string, danger bool, labels []string, defaults []bool, onOK func([]bool)) *Confirm {
+func newConfirmOpts(a *session, title, msg string, danger bool, labels []string, defaults []bool, onOK func([]bool)) *Confirm {
 	return &Confirm{app: a, title: title, msg: msg, danger: danger, optLabels: labels,
 		opts: append([]bool(nil), defaults...), optBtns: make([]widget.Clickable, len(labels)), onOK: onOK}
 }
@@ -346,7 +346,12 @@ func (c *Confirm) Layout(gtx C) D {
 						}),
 						layout.Rigid(func(gtx C) D {
 							if c.typeName == "" {
-								return D{}
+								if c.app.ctx == "" {
+									return D{}
+								}
+								return layout.Inset{Top: 12}.Layout(gtx, func(gtx C) D { // which cluster this acts on
+									return iconText(gtx, th, icCluster, 12, pal.TextDim, c.app.ctx)
+								})
 							}
 							return layout.Inset{Top: 12}.Layout(gtx, func(gtx C) D {
 								return layout.Flex{Axis: layout.Vertical}.Layout(gtx,

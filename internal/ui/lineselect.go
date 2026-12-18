@@ -24,7 +24,7 @@ import (
 //	list.Layout(gtx, n, func(gtx C, i int) D { return ls.item(gtx, i, draw) })
 //	ls.end(&list)
 type lineSelect struct {
-	app            *App
+	app            *session
 	text           func(i int) string // line i, for copying
 	anchor, cursor int                // selected range (inclusive), -1 = none
 	dragging       bool
@@ -37,7 +37,7 @@ type lineSelect struct {
 
 type linePos struct{ idx, top, h int }
 
-func newLineSelect(a *App, text func(i int) string) *lineSelect {
+func newLineSelect(a *session, text func(i int) string) *lineSelect {
 	return &lineSelect{app: a, text: text, anchor: -1, cursor: -1, heights: map[int]int{}}
 }
 

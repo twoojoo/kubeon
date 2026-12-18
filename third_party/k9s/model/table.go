@@ -274,7 +274,7 @@ func (t *Table) reconcile(ctx context.Context) error {
 	if t.vs != nil {
 		meta.DAO.SetIncludeObject(true)
 	}
-	ctx = context.WithValue(ctx, internal.KeyLabels, t.labelSelector)
+	ctx = context.WithValue(ctx, internal.KeyLabels, t.GetLabelSelector())
 	if t.instance == "" {
 		oo, err = t.list(ctx, meta.DAO)
 	} else {

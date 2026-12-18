@@ -26,7 +26,7 @@ func (fakeDockTab) Focused(gtx C) bool { return false }
 // under the pointer, keeping the offset at which the grip was grabbed.
 func TestDockDragFollowsPointer(t *testing.T) {
 	const winH = 1000
-	d := newDock(&App{th: newTheme()})
+	d := newDock(&session{App: &App{th: newTheme()}})
 	d.add(fakeDockTab{})
 	var r input.Router
 	ops := new(op.Ops)

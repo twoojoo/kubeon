@@ -20,6 +20,29 @@ type keyHint struct{ Key, Action string }
 
 var features = []Feature{
 	{
+		Slug: "multi-cluster", Name: "Multi-cluster",
+		Title:       "Multi-cluster Kubernetes desktop client — Kubeon",
+		Description: "Keep several Kubernetes clusters open in one window and switch instantly: shells, logs, port-forwards and health notifications keep running.",
+		Intro: []string{
+			"Open as many kube contexts as you need in one window. Each cluster has an icon in the bar on the left edge with its connection state and unread events; a click or Ctrl+1…9 shows it.",
+			"Clusters off screen stay connected: shells, log streams, tunnels and health checks keep running, only the tables stop refreshing until you come back. Every cluster keeps its own tabs, namespace, filters, dock and assistant chat.",
+		},
+		Highlights: []string{
+			"Instant switching: the caches of every open cluster stay warm.",
+			"An action belongs to the cluster it was started on, even if you switch while it runs.",
+			"Protected and read-only policies apply per context; protected clusters have a red outline in the bar.",
+			"One notification list for all open clusters; a click opens the resource on its cluster.",
+			"Open clusters are restored on the next start, pinned tunnels included.",
+			"Closing a cluster with open shells or tunnels asks first.",
+		},
+		Notes: []string{
+			"One cluster is shown at a time: there are no tables merging several clusters.",
+			"Every open cluster keeps its own informer caches, so memory grows with the number of clusters.",
+		},
+		Keys: []keyHint{{"Ctrl+1…9", "show an open cluster"}, {":ctx <name>", "open or show a context"}, {":ctx close", "close the cluster on screen"}},
+		Shot: "multicluster.png", ShotAlt: "Two Kubernetes clusters open in the Kubeon cluster bar",
+	},
+	{
 		Slug: "logs", Name: "Log viewer",
 		Title:       "Kubernetes log viewer for pods and deployments — Kubeon",
 		Description: "Stream Kubernetes logs of a pod or a whole deployment, statefulset, daemonset, job or service: per-pod tags, JSON pretty-print, level filter.",

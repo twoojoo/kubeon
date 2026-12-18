@@ -82,7 +82,7 @@ func toTyped(u *unstructured.Unstructured, out any) error {
 }
 
 func (c *Cluster) getU(gvr, path string) (*unstructured.Unstructured, error) {
-	if !IsNamespaced(gvr) && !strings.Contains(path, "/") {
+	if !c.IsNamespaced(gvr) && !strings.Contains(path, "/") {
 		path = client.ClusterScope + "/" + path // k9s convention for cluster-scoped
 	}
 	o, err := c.factory.Get(client.NewGVR(gvr), path, true, labels.Everything())
@@ -104,9 +104,9 @@ func nsPath(ns, name string) string {
 }
 
 // ownerGVR maps an owner reference to a gvr (best effort).
-func ownerGVR(o metav1.OwnerReference) string {
+func (c *Cluster) ownerGVR(o metav1.OwnerReference) string {
 	gv, _ := strings.CutSuffix(o.APIVersion, "/")
-	if g, ok := LookupAlias(strings.ToLower(o.Kind)); ok {
+	if g, ok := c.LookupAlias(strings.ToLower(o.Kind)); ok {
 		return g
 	}
 	return gv
@@ -119,7 +119,7 @@ func (c *Cluster) Details(gvr, path string) (*Details, error) {
 		return nil, err
 	}
 	d := &Details{GVR: gvr, Path: path}
-	d.Sections = append(d.Sections, metaSection(u))
+	d.Sections = append(d.Sections, c.metaSection(u))
 	switch gvr {
 	case "v1/pods":
 		var p v1.Pod
@@ -302,7 +302,7 @@ func accessModes(mm []v1.PersistentVolumeAccessMode) string {
 	return strings.Join(ss, ", ")
 }
 
-func metaSection(u *unstructured.Unstructured) Section {
+func (c *Cluster) metaSection(u *unstructured.Unstructured) Section {
 	s := Section{Title: "Metadata", Fields: []Field{
 		{Key: "Name", Value: u.GetName(), Mono: true},
 	}}
@@ -311,7 +311,7 @@ func metaSection(u *unstructured.Unstructured) Section {
 	}
 	s.Fields = append(s.Fields, Field{Key: "Created", Value: age(u.GetCreationTimestamp()) + " ago (" + u.GetCreationTimestamp().Format("2006-01-02 15:04") + ")"})
 	for _, o := range u.GetOwnerReferences() {
-		s.Fields = append(s.Fields, Field{Key: "Controlled by", Value: o.Kind + " " + o.Name, Link: &Link{GVR: ownerGVR(o), Path: nsPath(u.GetNamespace(), o.Name)}})
+		s.Fields = append(s.Fields, Field{Key: "Controlled by", Value: o.Kind + " " + o.Name, Link: &Link{GVR: c.ownerGVR(o), Path: nsPath(u.GetNamespace(), o.Name)}})
 	}
 	if f := u.GetFinalizers(); len(f) > 0 {
 		s.Fields = append(s.Fields, Field{Key: "Finalizers", Value: strings.Join(f, ", "), Mono: true})

@@ -89,8 +89,8 @@ func (c *Cluster) Events(ns, obj string, warningsOnly bool, limit int) []EventIn
 	if pns == "" {
 		pns = client.BlankNamespace
 	}
-	// make sure the informer exists and is synced
-	_, _ = c.factory.CanForResource(pns, client.NewGVR("v1/events"), client.ListAccess)
+	// a cache still loading would read as "no events"
+	c.waitSynced(10*time.Second, map[*client.GVR]string{client.NewGVR("v1/events"): pns})
 	var out []EventInfoFull
 	for _, e := range listTyped[v1.Event](c, client.NewGVR("v1/events"), pns) {
 		if warningsOnly && e.Type != v1.EventTypeWarning {

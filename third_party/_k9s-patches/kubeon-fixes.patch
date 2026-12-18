@@ -1,5 +1,71 @@
+diff --git a/client/client.go b/client/client.go
+index b03ef1d..a8f69e7 100644
+--- a/client/client.go
++++ b/client/client.go
+@@ -573,7 +573,7 @@ func (a *APIClient) SwitchContext(name string) error {
+ 		return err
+ 	}
+ 	a.reset()
+-	ResetMetrics()
++	DropMetrics(a)
+ 	a.config = NewConfig(a.config.flags)
+ 	if !a.CheckConnectivity() {
+ 		slog.Warn("SwitchContext: connectivity check failed", slogs.Context, name)
+diff --git a/client/metrics.go b/client/metrics.go
+index d1c80fb..f92c6a1 100644
+--- a/client/metrics.go
++++ b/client/metrics.go
+@@ -9,6 +9,7 @@ import (
+ 	"fmt"
+ 	"math"
+ 	"strconv"
++	"sync"
+ 	"time"
+ 
+ 	v1 "k8s.io/api/core/v1"
+@@ -23,21 +24,31 @@ const (
+ 	metricsPageSize int64 = 500
+ )
+ 
+-// MetricsDial tracks global metric server handle.
+-var MetricsDial *MetricsServer
++// kubeon: one metric server handle per connection. A single global handle
++// serves the metrics of the first cluster to every other one.
++var (
++	metricsMx    sync.Mutex
++	metricsDials = map[Connection]*MetricsServer{}
++)
+ 
+-// DialMetrics dials the metrics server.
++// DialMetrics dials the metrics server of a connection.
+ func DialMetrics(c Connection) *MetricsServer {
+-	if MetricsDial == nil {
+-		MetricsDial = NewMetricsServer(c)
++	metricsMx.Lock()
++	defer metricsMx.Unlock()
++	m, ok := metricsDials[c]
++	if !ok {
++		m = NewMetricsServer(c)
++		metricsDials[c] = m
+ 	}
+ 
+-	return MetricsDial
++	return m
+ }
+ 
+-// ResetMetrics resets the metric server handle.
+-func ResetMetrics() {
+-	MetricsDial = nil
++// DropMetrics forgets the metric server handle of a closed connection.
++func DropMetrics(c Connection) {
++	metricsMx.Lock()
++	defer metricsMx.Unlock()
++	delete(metricsDials, c)
+ }
+ 
+ // MetricsServer serves cluster metrics for nodes and pods.
 diff --git a/dao/pod.go b/dao/pod.go
-index 3c5d21a..00edc20 100644
+index 4b42ae2..7012e86 100644
 --- a/dao/pod.go
 +++ b/dao/pod.go
 @@ -231,6 +231,11 @@ func (p *Pod) TailLogs(ctx context.Context, opts *LogOptions) ([]LogChan, error)
@@ -14,8 +80,80 @@ index 3c5d21a..00edc20 100644
  		return append(outs, tailLogs(ctx, p, opts)), nil
  	}
  	if opts.HasContainer() && !opts.AllContainers {
+diff --git a/dao/registry.go b/dao/registry.go
+index f5e3255..514f244 100644
+--- a/dao/registry.go
++++ b/dao/registry.go
+@@ -57,6 +57,36 @@ func (m ResourceMetas) clear() {
+ // MetaAccess tracks resources metadata.
+ var MetaAccess = NewMeta()
+ 
++// kubeon: resource metadata per factory, so that several clusters can be open
++// at the same time (they don't have the same resources).
++var (
++	factoryMetasMx sync.RWMutex
++	factoryMetas   = map[Factory]*Meta{}
++)
++
++// MetaOf returns the resource metadata of a factory's cluster (MetaAccess when
++// none was registered).
++func MetaOf(f Factory) *Meta {
++	factoryMetasMx.RLock()
++	defer factoryMetasMx.RUnlock()
++	if m, ok := factoryMetas[f]; ok {
++		return m
++	}
++
++	return MetaAccess
++}
++
++// SetMeta registers the resource metadata of a factory (nil forgets them).
++func SetMeta(f Factory, m *Meta) {
++	factoryMetasMx.Lock()
++	defer factoryMetasMx.Unlock()
++	if m == nil {
++		delete(factoryMetas, f)
++		return
++	}
++	factoryMetas[f] = m
++}
++
+ // Meta represents available resource metas.
+ type Meta struct {
+ 	resMetas ResourceMetas
+diff --git a/dao/table.go b/dao/table.go
+index 56814b1..8e6d3b0 100644
+--- a/dao/table.go
++++ b/dao/table.go
+@@ -26,8 +26,6 @@ const (
+ 	header      = "application/json;as=Table;v=v1;g=meta.k8s.io,application/json;as=Table;v=v1beta1;g=meta.k8s.io,application/json"
+ )
+ 
+-var genScheme = runtime.NewScheme()
+-
+ // Table retrieves K8s resources as tabular data.
+ type Table struct {
+ 	Generic
+@@ -88,7 +86,7 @@ func (t *Table) List(ctx context.Context, ns string) ([]runtime.Object, error) {
+ 	}
+ 
+ 	namespaced := true
+-	if res, e := MetaAccess.MetaFor(t.gvr); e == nil && !res.Namespaced {
++	if res, e := MetaOf(t.getFactory()).MetaFor(t.gvr); e == nil && !res.Namespaced {
+ 		namespaced = false
+ 	}
+ 	ta, err := decodeTable(ctx, o.(*metav1.Table), namespaced)
+@@ -164,6 +162,8 @@ func (t *Table) codec() (serializer.CodecFactory, runtime.ParameterCodec) {
+ 	var tt metav1.Table
+ 	opts := metav1.TableOptions{IncludeObject: metav1.IncludeObject}
+ 	gv := t.gvr.GV()
++	// kubeon: a private scheme, concurrent lists raced on a global one.
++	genScheme := runtime.NewScheme()
+ 	metav1.AddToGroupVersion(genScheme, gv)
+ 	genScheme.AddKnownTypes(gv, &tt, &opts)
+ 	genScheme.AddKnownTypes(metav1.SchemeGroupVersion, &tt, &opts)
 diff --git a/model/helpers.go b/model/helpers.go
-index 5884e13..ad2d50c 100644
+index de964b7..16a0f26 100644
 --- a/model/helpers.go
 +++ b/model/helpers.go
 @@ -6,6 +6,7 @@ package model
@@ -69,11 +207,55 @@ index 5884e13..ad2d50c 100644
  // MetaFQN returns a fully qualified resource name.
  func MetaFQN(m *metav1.ObjectMeta) string {
  	return FQN(m.Namespace, m.Name)
+diff --git a/model/table.go b/model/table.go
+index c05801d..bc0a31b 100644
+--- a/model/table.go
++++ b/model/table.go
+@@ -274,7 +274,7 @@ func (t *Table) reconcile(ctx context.Context) error {
+ 	if t.vs != nil {
+ 		meta.DAO.SetIncludeObject(true)
+ 	}
+-	ctx = context.WithValue(ctx, internal.KeyLabels, t.labelSelector)
++	ctx = context.WithValue(ctx, internal.KeyLabels, t.GetLabelSelector())
+ 	if t.instance == "" {
+ 		oo, err = t.list(ctx, meta.DAO)
+ 	} else {
 diff --git a/model/tree.go b/model/tree.go
-index 1d59e44..e6236be 100644
+index 5562b0e..5031c48 100644
 --- a/model/tree.go
 +++ b/model/tree.go
-@@ -293,15 +293,12 @@ func treeHydrate(ctx context.Context, ns string, oo []runtime.Object, re TreeRen
+@@ -15,7 +15,6 @@ import (
+ 	"github.com/twoojoo/kubeon/third_party/k9s"
+ 	"github.com/twoojoo/kubeon/third_party/k9s/client"
+ 	"github.com/twoojoo/kubeon/third_party/k9s/dao"
+-	"github.com/twoojoo/kubeon/third_party/k9s/render"
+ 	"github.com/twoojoo/kubeon/third_party/k9s/slogs"
+ 	"github.com/twoojoo/kubeon/third_party/k9s/xray"
+ 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+@@ -236,19 +235,10 @@ func (t *Tree) reconcile(ctx context.Context) error {
+ 	return nil
+ }
+ 
++// kubeon: a private copy. The Registry DAOs are shared, and Init binds them to
++// a cluster: two trees drawn at once would list each other's objects.
+ func (t *Tree) resourceMeta() ResourceMeta {
+-	meta, ok := Registry[t.gvr]
+-	if !ok {
+-		meta = ResourceMeta{
+-			DAO:      &dao.Table{},
+-			Renderer: &render.Table{},
+-		}
+-	}
+-	if meta.DAO == nil {
+-		meta.DAO = &dao.Resource{}
+-	}
+-
+-	return meta
++	return resourceMeta(t.gvr)
+ }
+ 
+ func (t *Tree) fireTreeChanged(root *xray.TreeNode) {
+@@ -293,15 +283,12 @@ func treeHydrate(ctx context.Context, ns string, oo []runtime.Object, re TreeRen
  	if re == nil {
  		return fmt.Errorf("no tree renderer defined for this resource")
  	}

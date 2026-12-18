@@ -220,3 +220,25 @@ func TestPortForwardRetarget(t *testing.T) {
 		t.Fatalf("loaded: %+v ok=%v", got, ok)
 	}
 }
+
+func TestOpenContexts(t *testing.T) {
+	t.Setenv("KUBEON_CONFIG_DIR", t.TempDir())
+	p := Load()
+	if open, _ := p.RestoreContexts([]string{"a"}); open != nil {
+		t.Fatalf("nothing saved, got %v", open)
+	}
+	if !p.SetOpenContexts([]string{"a", "gone", "b"}, "b") || p.SetOpenContexts([]string{"a", "gone", "b"}, "b") {
+		t.Fatal("change detection")
+	}
+	if err := p.Save(); err != nil {
+		t.Fatal(err)
+	}
+	p = Load()
+	open, active := p.RestoreContexts([]string{"b", "a"})
+	if len(open) != 2 || open[0] != "a" || open[1] != "b" || active != "b" {
+		t.Fatalf("restored %v, active %s", open, active)
+	}
+	if open, active = p.RestoreContexts([]string{"a"}); len(open) != 1 || active != "a" {
+		t.Fatalf("active context gone: %v, %s", open, active)
+	}
+}

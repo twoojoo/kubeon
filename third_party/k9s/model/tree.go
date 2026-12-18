@@ -15,7 +15,6 @@ import (
 	"github.com/twoojoo/kubeon/third_party/k9s"
 	"github.com/twoojoo/kubeon/third_party/k9s/client"
 	"github.com/twoojoo/kubeon/third_party/k9s/dao"
-	"github.com/twoojoo/kubeon/third_party/k9s/render"
 	"github.com/twoojoo/kubeon/third_party/k9s/slogs"
 	"github.com/twoojoo/kubeon/third_party/k9s/xray"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -236,19 +235,10 @@ func (t *Tree) reconcile(ctx context.Context) error {
 	return nil
 }
 
+// kubeon: a private copy. The Registry DAOs are shared, and Init binds them to
+// a cluster: two trees drawn at once would list each other's objects.
 func (t *Tree) resourceMeta() ResourceMeta {
-	meta, ok := Registry[t.gvr]
-	if !ok {
-		meta = ResourceMeta{
-			DAO:      &dao.Table{},
-			Renderer: &render.Table{},
-		}
-	}
-	if meta.DAO == nil {
-		meta.DAO = &dao.Resource{}
-	}
-
-	return meta
+	return resourceMeta(t.gvr)
 }
 
 func (t *Tree) fireTreeChanged(root *xray.TreeNode) {

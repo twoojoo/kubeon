@@ -71,6 +71,11 @@ type Prefs struct {
 	// UIScale enlarges or shrinks the whole interface (1 = 100%).
 	UIScale float64 `json:"uiScale,omitempty"`
 
+	// OpenContexts are the clusters open in the window, in bar order;
+	// ActiveContext is the one on screen. Both are restored on start.
+	OpenContexts  []string `json:"openContexts,omitempty"`
+	ActiveContext string   `json:"activeContext,omitempty"`
+
 	// LoadError reports a settings file that could not be parsed.
 	LoadError error `json:"-"`
 
@@ -344,4 +349,31 @@ func MigrateLegacyDirs() {
 	if d, err := os.UserCacheDir(); err == nil {
 		move(d)
 	}
+}
+
+// SetOpenContexts remembers the clusters open and the one on screen; it
+// reports whether something changed.
+func (p *Prefs) SetOpenContexts(open []string, active string) bool {
+	if slices.Equal(p.OpenContexts, open) && p.ActiveContext == active {
+		return false
+	}
+	p.OpenContexts, p.ActiveContext = open, active
+	return true
+}
+
+// RestoreContexts returns the clusters to re-open, limited to the contexts
+// still available, and the one to show (always one of them).
+func (p *Prefs) RestoreContexts(available []string) (open []string, active string) {
+	for _, c := range p.OpenContexts {
+		if slices.Contains(available, c) && !slices.Contains(open, c) {
+			open = append(open, c)
+		}
+	}
+	if len(open) == 0 {
+		return nil, ""
+	}
+	if slices.Contains(open, p.ActiveContext) {
+		return open, p.ActiveContext
+	}
+	return open, open[0]
 }

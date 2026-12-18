@@ -85,7 +85,7 @@ type sideRow struct {
 
 // Sidebar is the left navigation tree.
 type Sidebar struct {
-	app       *App
+	app       *session
 	list      widget.List
 	clicks    map[string]*widget.Clickable
 	collapsed map[string]bool
@@ -94,7 +94,7 @@ type Sidebar struct {
 	ctxBtn    widget.Clickable
 }
 
-func newSidebar(a *App) *Sidebar {
+func newSidebar(a *session) *Sidebar {
 	s := Sidebar{
 		app:       a,
 		clicks:    map[string]*widget.Clickable{},
@@ -199,14 +199,10 @@ func (s *Sidebar) Layout(gtx C) D {
 // layoutCluster is the Lens-like cluster card: avatar, name, state.
 func (s *Sidebar) layoutCluster(gtx C) D {
 	th := s.app.th
-	name, state, stateC := "No cluster", "disconnected", pal.TextDim
-	switch {
-	case s.app.cluster != nil:
-		name, state, stateC = s.app.cluster.Context, "connected · "+s.app.cluster.Version(), pal.Ok
-	case s.app.connecting != "":
-		name, state, stateC = s.app.connecting, "connecting…", pal.Warn
-	case s.app.connErr != nil:
-		state, stateC = "connection failed", pal.Err
+	state, stateC := s.app.state()
+	name, ini := "No cluster", "?"
+	if s.app.ctx != "" {
+		name, ini = s.app.ctx, distinctInitials(s.app.ctx, s.app.contexts)
 	}
 	return s.ctxBtn.Layout(gtx, func(gtx C) D {
 		b := pal.Header
@@ -217,7 +213,7 @@ func (s *Sidebar) layoutCluster(gtx C) D {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return insetHV(12, 12).Layout(gtx, func(gtx C) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx C) D { return avatar(gtx, th, name, 36) }),
+					layout.Rigid(func(gtx C) D { return avatarText(gtx, th, name, ini, 36) }),
 					layout.Rigid(layout.Spacer{Width: 10}.Layout),
 					layout.Flexed(1, func(gtx C) D {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,

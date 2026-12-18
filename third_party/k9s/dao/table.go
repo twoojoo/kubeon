@@ -26,8 +26,6 @@ const (
 	header      = "application/json;as=Table;v=v1;g=meta.k8s.io,application/json;as=Table;v=v1beta1;g=meta.k8s.io,application/json"
 )
 
-var genScheme = runtime.NewScheme()
-
 // Table retrieves K8s resources as tabular data.
 type Table struct {
 	Generic
@@ -88,7 +86,7 @@ func (t *Table) List(ctx context.Context, ns string) ([]runtime.Object, error) {
 	}
 
 	namespaced := true
-	if res, e := MetaAccess.MetaFor(t.gvr); e == nil && !res.Namespaced {
+	if res, e := MetaOf(t.getFactory()).MetaFor(t.gvr); e == nil && !res.Namespaced {
 		namespaced = false
 	}
 	ta, err := decodeTable(ctx, o.(*metav1.Table), namespaced)
@@ -164,6 +162,8 @@ func (t *Table) codec() (serializer.CodecFactory, runtime.ParameterCodec) {
 	var tt metav1.Table
 	opts := metav1.TableOptions{IncludeObject: metav1.IncludeObject}
 	gv := t.gvr.GV()
+	// kubeon: a private scheme, concurrent lists raced on a global one.
+	genScheme := runtime.NewScheme()
 	metav1.AddToGroupVersion(genScheme, gv)
 	genScheme.AddKnownTypes(gv, &tt, &opts)
 	genScheme.AddKnownTypes(metav1.SchemeGroupVersion, &tt, &opts)

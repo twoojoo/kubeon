@@ -28,7 +28,7 @@ func forwardRef(ctx, gvr, path string, local, remote int) prefs.PortForward {
 }
 
 // forwardTitle is how a tunnel is called in messages: its name, else addr.
-func (a *App) forwardTitle(f prefs.PortForward, addr string) string {
+func (a *session) forwardTitle(f prefs.PortForward, addr string) string {
 	if n := a.prefs.ForwardLabel(f); n != "" {
 		return n + " (" + addr + ")"
 	}
@@ -38,7 +38,7 @@ func (a *App) forwardTitle(f prefs.PortForward, addr string) string {
 // startSavedForwards re-opens the pinned forwards of the context. They start
 // without confirmation (the user pinned them) but are announced in one
 // summary; on protected contexts also in the notification bell.
-func (a *App) startSavedForwards(c *backend.Cluster) {
+func (a *session) startSavedForwards(c *backend.Cluster) {
 	var todo []prefs.PortForward
 	for _, f := range a.prefs.SavedForwards(c.Context) {
 		if f.AutoStart {
@@ -48,14 +48,29 @@ func (a *App) startSavedForwards(c *backend.Cluster) {
 	if len(todo) == 0 {
 		return
 	}
+	// the preferences belong to the UI goroutine: read the names here
+	names := make([]string, len(todo))
+	taken := make([]error, len(todo))
+	for i, f := range todo {
+		names[i], taken[i] = a.prefs.ForwardLabel(f), a.portTaken(f.Local)
+	}
+	title := func(i int, addr string) string {
+		if names[i] != "" {
+			return names[i] + " (" + addr + ")"
+		}
+		return addr
+	}
 	go func() {
-		var opened, failed []string
+		var opened []string
+		var failed []failedForward
 		var moved []movedForward
-		for _, f := range todo {
-			if pf, err := c.PortForwardTo(savedTarget(f), f.Local, f.Remote); err != nil {
-				failed = append(failed, fmt.Sprintf("%s (%v)", a.forwardTitle(f, fmt.Sprintf("%s:%d", f.Path, f.Remote)), err))
+		for i, f := range todo {
+			if taken[i] != nil {
+				failed = append(failed, failedForward{title(i, fmt.Sprintf("%s:%d", f.Path, f.Remote)), f.Local, taken[i]})
+			} else if pf, err := c.PortForwardTo(savedTarget(f), f.Local, f.Remote); err != nil {
+				failed = append(failed, failedForward{title(i, fmt.Sprintf("%s:%d", f.Path, f.Remote)), f.Local, err})
 			} else {
-				opened = append(opened, a.forwardTitle(f, pf.String()))
+				opened = append(opened, title(i, pf.String()))
 				if pf.Moved {
 					moved = append(moved, movedForward{f, pf})
 				}
@@ -67,7 +82,11 @@ func (a *App) startSavedForwards(c *backend.Cluster) {
 			}
 			reattached := a.reattachForwards(moved)
 			if len(failed) > 0 {
-				a.flash("Pinned port-forwards failed: "+strings.Join(failed, "; "), true)
+				var msgs []string
+				for _, f := range failed {
+					msgs = append(msgs, fmt.Sprintf("%s (%s)", f.title, a.forwardError(f.local, f.err)))
+				}
+				a.flash("Pinned port-forwards failed: "+strings.Join(msgs, "; "), true)
 			}
 			if len(opened) == 0 {
 				return
@@ -85,6 +104,12 @@ func (a *App) startSavedForwards(c *backend.Cluster) {
 	}()
 }
 
+type failedForward struct {
+	title string
+	local int
+	err   error
+}
+
 // savedTarget is where a saved tunnel points.
 func savedTarget(f prefs.PortForward) backend.ForwardTarget {
 	return backend.ForwardTarget{GVR: f.GVR, Path: f.Path, Exact: f.Exact}
@@ -99,7 +124,7 @@ type movedForward struct {
 
 // reattachForwards moves the saved entries of moved tunnels to their
 // workload; it returns the message telling so ("" if none moved).
-func (a *App) reattachForwards(moved []movedForward) string {
+func (a *session) reattachForwards(moved []movedForward) string {
 	if len(moved) == 0 {
 		return ""
 	}
@@ -124,7 +149,7 @@ func kindLabel(gvr string) string { return singular(strings.ToLower(titleFor(gvr
 
 // onForwardChange reports tunnel state changes (from the backend): the
 // panel follows them; a tunnel re-opened on another pod or given up is told.
-func (a *App) onForwardChange(c *backend.Cluster, f backend.PortForward) {
+func (a *session) onForwardChange(c *backend.Cluster, f backend.PortForward) {
 	if a.cluster != c {
 		return
 	}
@@ -151,14 +176,14 @@ func (a *App) onForwardChange(c *backend.Cluster, f backend.PortForward) {
 // confirmForward opens a tunnel; on protected contexts it asks first (no
 // typed name: a tunnel changes nothing in the cluster, the risk is opening
 // one into production by mistake). Read-only contexts allow forwards.
-func (a *App) confirmForward(path string, remote int, start func()) {
+func (a *session) confirmForward(path string, remote int, start func()) {
 	if !a.protected() {
 		start()
 		return
 	}
-	a.overlay = newConfirm(a, "Open tunnel",
+	a.openOverlay(newConfirm(a, "Open tunnel",
 		fmt.Sprintf("Open a tunnel to %s:%d on %s?\n\nTraffic through it reaches the cluster directly.", path, remote, a.cluster.Context),
-		false, func(bool) { start() })
+		false, func(bool) { start() }))
 }
 
 // pfRow merges an active forward and/or its saved entry.
@@ -192,13 +217,13 @@ func (r *pfRow) key() (gvr, path string, local, remote int) {
 
 // PortForwardPanel manages active and saved forwards.
 type PortForwardPanel struct {
-	app  *App
+	app  *session
 	done bool
 	rows []*pfRow
 	list widget.List
 }
 
-func newPortForwardPanel(a *App) *PortForwardPanel {
+func newPortForwardPanel(a *session) *PortForwardPanel {
 	p := &PortForwardPanel{app: a}
 	p.list.Axis = layout.Vertical
 	p.reload()
@@ -289,7 +314,14 @@ func (p *PortForwardPanel) Layout(gtx C) D {
 				p.reload()
 			} else {
 				a.confirmForward(path, remote, func() {
-					a.overlay = p // back to the panel after a confirmation
+					a.openOverlay(p) // back to the panel after a confirmation
+					if a.stale(c) {
+						return
+					}
+					if err := a.portTaken(local); err != nil {
+						a.flash("port-forward: "+err.Error(), true)
+						return
+					}
 					t := backend.ForwardTarget{GVR: gvr, Path: path}
 					saved := r.saved
 					if saved != nil {
@@ -299,7 +331,7 @@ func (p *PortForwardPanel) Layout(gtx C) D {
 						pf, err := c.PortForwardTo(t, local, remote)
 						a.post(func() {
 							if err != nil {
-								a.flash("port-forward: "+err.Error(), true)
+								a.flash("port-forward: "+a.forwardError(local, err), true)
 							} else if pf.Moved && saved != nil && a.cluster == c {
 								if msg := a.reattachForwards([]movedForward{{*saved, pf}}); msg != "" {
 									a.flash(msg, false)
@@ -398,7 +430,7 @@ func (p *PortForwardPanel) choosePinTarget(r *pfRow, ref prefs.PortForward) {
 				}
 				a.prefs.PinPortForwardAs(ref, t.GVR, t.Path, t.Exact)
 				p.save()
-				a.overlay = p
+				a.openOverlay(p)
 				p.reload()
 				if id == "" {
 					return
@@ -414,7 +446,7 @@ func (p *PortForwardPanel) choosePinTarget(r *pfRow, ref prefs.PortForward) {
 				}()
 			})
 			pk.icon = icBookmark
-			a.overlay = pk
+			a.openOverlay(pk)
 		})
 	}()
 }
@@ -532,7 +564,7 @@ func (p *PortForwardPanel) layoutRow(gtx C, r *pfRow) D {
 // ---- bookmarks ----
 
 // bookmarkCurrent saves the current view (resource, namespace, filter).
-func (a *App) bookmarkCurrent() {
+func (a *session) bookmarkCurrent() {
 	if a.cluster == nil || a.page == overviewGVR || a.page == xrayPage || a.view.gvr == "" {
 		a.flash("open a resource table to bookmark it", true)
 		return
@@ -557,11 +589,11 @@ func (a *App) bookmarkCurrent() {
 	})
 	p.editor.SetText(name)
 	p.icon = icBookmark
-	a.overlay = p
+	a.openOverlay(p)
 }
 
 // openBookmark restores a saved view.
-func (a *App) openBookmark(b prefs.Bookmark) {
+func (a *session) openBookmark(b prefs.Bookmark) {
 	a.ns = b.Namespace
 	a.view.filter.SetText(b.Filter)
 	a.view.lastFilter = ""
@@ -571,7 +603,7 @@ func (a *App) openBookmark(b prefs.Bookmark) {
 }
 
 // pickBookmark lists bookmarks (palette "bm").
-func (a *App) pickBookmark() {
+func (a *session) pickBookmark() {
 	if a.cluster == nil {
 		return
 	}
@@ -588,7 +620,7 @@ func (a *App) pickBookmark() {
 	}
 	p := newPicker(a, "Bookmarks", items, false, func(s string) { a.openBookmark(byName[s]) })
 	p.icon = icBookmark
-	a.overlay = p
+	a.openOverlay(p)
 }
 
 // ---- tabs ----
@@ -603,11 +635,11 @@ type tabState struct {
 	click  widget.Clickable
 }
 
-func (a *App) snapshotTab() *tabState {
+func (a *session) snapshotTab() *tabState {
 	return &tabState{st: a.current(), ns: a.ns, filter: a.view.filter.Text(), title: a.pageTitleSafe()}
 }
 
-func (a *App) ensureTabs() {
+func (a *session) ensureTabs() {
 	if len(a.tabs) == 0 {
 		a.tabs = []*tabState{a.snapshotTab()}
 		a.tabIdx = 0
@@ -615,7 +647,7 @@ func (a *App) ensureTabs() {
 }
 
 // newTab duplicates the current view in a new tab.
-func (a *App) newTab() {
+func (a *session) newTab() {
 	if a.cluster == nil {
 		return
 	}
@@ -626,7 +658,7 @@ func (a *App) newTab() {
 	a.tabIdx = len(a.tabs) - 1
 }
 
-func (a *App) switchTab(i int) {
+func (a *session) switchTab(i int) {
 	if i < 0 || i >= len(a.tabs) || i == a.tabIdx {
 		return
 	}
@@ -641,7 +673,7 @@ func (a *App) switchTab(i int) {
 	a.view.applyFilter()
 }
 
-func (a *App) closeTab(i int) {
+func (a *session) closeTab(i int) {
 	if len(a.tabs) <= 1 || i < 0 || i >= len(a.tabs) {
 		return
 	}
@@ -667,7 +699,7 @@ func (a *App) closeTab(i int) {
 	}
 }
 
-func (a *App) cycleTab(d int) {
+func (a *session) cycleTab(d int) {
 	if len(a.tabs) < 2 {
 		return
 	}
@@ -675,7 +707,7 @@ func (a *App) cycleTab(d int) {
 }
 
 // layoutTabs draws the tab strip (only with 2+ tabs).
-func (a *App) layoutTabs(gtx C) D {
+func (a *session) layoutTabs(gtx C) D {
 	if len(a.tabs) < 2 {
 		return D{}
 	}

@@ -23,7 +23,7 @@ type dockTab interface {
 
 // Dock is Lens' bottom panel hosting log and terminal tabs.
 type Dock struct {
-	app     *App
+	app     *session
 	tabs    []dockTab
 	active  int
 	height  int // px; 0 = default
@@ -39,7 +39,7 @@ type Dock struct {
 	top      int // dock top in the parent, as laid out last frame
 }
 
-func newDock(a *App) *Dock { return &Dock{app: a} }
+func newDock(a *session) *Dock { return &Dock{app: a} }
 
 func (d *Dock) add(t dockTab) {
 	d.tabs = append(d.tabs, t)

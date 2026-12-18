@@ -65,17 +65,23 @@ type forwards struct {
 	m      map[string]*tunnel
 	seq    int
 	notify func(PortForward)
+	closed bool // the cluster was closed: no more tunnels
 }
 
-func (f *forwards) add(t *tunnel) {
+// add registers a tunnel; false when the cluster was closed while it opened.
+func (f *forwards) add(t *tunnel) bool {
 	f.mx.Lock()
 	defer f.mx.Unlock()
+	if f.closed {
+		return false
+	}
 	if f.m == nil {
 		f.m = map[string]*tunnel{}
 	}
 	f.seq++
 	t.ID = fmt.Sprintf("pf%d", f.seq)
 	f.m[t.ID] = t
+	return true
 }
 
 func (f *forwards) remove(id string) *tunnel {
@@ -126,6 +132,9 @@ func (c *Cluster) StopPortForward(id string) {
 }
 
 func (c *Cluster) stopAllForwards() {
+	c.pf.mx.Lock()
+	c.pf.closed = true
+	c.pf.mx.Unlock()
 	for _, p := range c.PortForwards() {
 		c.StopPortForward(p.ID)
 	}
@@ -187,7 +196,10 @@ func (c *Cluster) PortForwardTo(t ForwardTarget, local, remote int) (*PortForwar
 		via:  c.reconnectVia(t, pod),
 		stop: make(chan struct{}),
 	}
-	c.pf.add(tn)
+	if !c.pf.add(tn) {
+		s.close()
+		return nil, errors.New("the cluster was closed")
+	}
 	go c.keepForward(tn, s)
 	c.pf.mx.Lock()
 	snap := tn.PortForward

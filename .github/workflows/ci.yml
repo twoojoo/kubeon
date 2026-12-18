@@ -43,7 +43,7 @@ jobs:
           go-version-file: go.mod
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $GIO_LINUX_DEPS xvfb mesa-utils libgl1-mesa-dri
       - name: kind cluster (.dev/kubeconfig only)
-        run: make dev-up
+        run: make dev-up dev-up-b
       # headless Gio renders through EGL; Xvfb + Mesa llvmpipe provide it
       - run: xvfb-run -a make test-int GIO_TAGS=
       - if: always()

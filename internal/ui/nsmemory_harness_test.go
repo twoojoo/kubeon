@@ -44,7 +44,7 @@ func TestUINamespacePerContext(t *testing.T) {
 	// --namespace wins over the saved one
 	h4 := newHarness(t, Options{Namespace: "demo"})
 	h4.waitFor("connected", func() bool { return h4.a.cluster != nil })
-	if h4.a.ns != "demo" || h4.a.opts.Namespace != "" {
-		t.Fatalf("flag: ns %q opts %q", h4.a.ns, h4.a.opts.Namespace)
+	if h4.a.ns != "demo" || h4.a.firstNS != "" {
+		t.Fatalf("flag: ns %q pending %q", h4.a.ns, h4.a.firstNS)
 	}
 }

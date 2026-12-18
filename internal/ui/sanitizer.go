@@ -18,7 +18,7 @@ const sanitizerPage = "sanitizer"
 
 // SanitizerView shows the cluster lint report.
 type SanitizerView struct {
-	app     *App
+	app     *session
 	report  *backend.LintReport
 	running bool
 	ns      string
@@ -34,7 +34,7 @@ type SanitizerView struct {
 	cluster *backend.Cluster // the report's cluster
 }
 
-func newSanitizer(a *App) *SanitizerView {
+func newSanitizer(a *session) *SanitizerView {
 	s := &SanitizerView{app: a, links: map[int]*widget.Clickable{}, catBtns: map[string]*widget.Clickable{}}
 	s.list.Axis = layout.Vertical
 	return s

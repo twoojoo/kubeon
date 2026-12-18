@@ -44,7 +44,8 @@ type xbox struct {
 // XRayView shows k9s xray dependency trees as a collapsible tree or a
 // left-to-right graph.
 type XRayView struct {
-	app               *App
+	paused            bool // watch stopped by pause
+	app               *session
 	gvr, ns, focus    string
 	watch             *backend.XRayWatch
 	raw, root         *backend.XNode
@@ -70,7 +71,7 @@ type XRayView struct {
 	graphTag int
 }
 
-func newXRay(a *App) *XRayView {
+func newXRay(a *session) *XRayView {
 	x := XRayView{app: a, collapsed: map[string]bool{}, sel: -1}
 	x.list.Axis = layout.Vertical
 	return &x
@@ -82,8 +83,13 @@ func (x *XRayView) open(gvr, ns, focus string) {
 	x.raw, x.root, x.err, x.rows = nil, nil, "", nil
 	x.sel, x.selKey, x.pan = -1, "", f32.Point{}
 	x.collapsed = map[string]bool{}
+	x.startWatch()
+}
+
+func (x *XRayView) startWatch() {
+	x.paused = false
 	var w *backend.XRayWatch
-	w = x.app.cluster.XRay(gvr, ns, func(n *backend.XNode, err error) {
+	w = x.app.cluster.XRay(x.gvr, x.ns, func(n *backend.XNode, err error) {
 		x.app.post(func() {
 			if x.watch != w { // queued by a closed watch
 				return
@@ -99,7 +105,22 @@ func (x *XRayView) open(gvr, ns, focus string) {
 	x.watch = w
 }
 
+// pause stops the watch but keeps the tree shown; resume restarts it.
+func (x *XRayView) pause() {
+	if x.watch != nil {
+		x.watch.Close()
+		x.watch, x.paused = nil, true
+	}
+}
+
+func (x *XRayView) resume() {
+	if x.paused {
+		x.startWatch()
+	}
+}
+
 func (x *XRayView) close() {
+	x.paused = false
 	if x.watch != nil {
 		x.watch.Close()
 		x.watch = nil

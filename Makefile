@@ -11,7 +11,7 @@ comma := ,
 DEV_TAGS := $(if $(GIO_TAGS),$(GIO_TAGS)$(comma))dev
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
 
-.PHONY: build build-dev run test test-int dev-up dev-down vendor-k9s \
+.PHONY: build build-dev run test test-int dev-up dev-down dev-up-b dev-down-b vendor-k9s \
 	icons notices package-linux package-windows package-macos site site-shots
 
 build:
@@ -37,6 +37,14 @@ dev-up:
 
 dev-down:
 	./scripts/dev-cluster.sh down
+
+# optional second cluster kind-kubeon-dev-b: the multi-cluster tests need it
+# (they are skipped without it)
+dev-up-b:
+	./scripts/dev-cluster.sh up-b
+
+dev-down-b:
+	./scripts/dev-cluster.sh down-b
 
 vendor-k9s:
 	./scripts/vendor-k9s.sh && go mod tidy

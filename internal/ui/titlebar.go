@@ -36,7 +36,7 @@ func (t *TitleBar) perform(act system.Action) {
 }
 
 func (t *TitleBar) Layout(gtx C) D {
-	a := t.app
+	a := t.app.cur
 	th := a.th
 	if t.minBtn.Clicked(gtx) {
 		t.perform(system.ActionMinimize)
@@ -52,7 +52,7 @@ func (t *TitleBar) Layout(gtx C) D {
 		t.perform(system.ActionClose)
 	}
 	if t.prefsBtn.Clicked(gtx) {
-		a.overlay = newPrefsPanel(a)
+		a.openOverlay(newPrefsPanel(a))
 	}
 	if t.themeBtn.Clicked(gtx) {
 		a.toggleTheme()
@@ -78,7 +78,7 @@ func (t *TitleBar) Layout(gtx C) D {
 	// same surface as the sidebar/panels; the brand block lines up with
 	// the sidebar via a divider
 	fillRect(gtx, pal.Sidebar, image.Rect(0, 0, w, h))
-	sideW := gtx.Dp(240)
+	sideW := gtx.Dp(240) + gtx.Dp(clusterBarWidth) + gtx.Dp(1)
 	fillRect(gtx, pal.Border, image.Rect(sideW, gtx.Dp(8), sideW+gtx.Dp(1), h-gtx.Dp(8)))
 	fillRect(gtx, pal.Border, image.Rect(0, h-gtx.Dp(1), w, h))
 
@@ -336,7 +336,7 @@ func (t *TitleBar) winButton(gtx C, cl *widget.Clickable, g winGlyph, danger boo
 }
 
 func (t *TitleBar) aiButton(gtx C) D {
-	a, th := t.app, t.app.th
+	a, th := t.app.cur, t.app.th
 	return t.aiBtn.Layout(gtx, func(gtx C) D {
 		b, c := colorNRGBA{}, pal.Text
 		switch {

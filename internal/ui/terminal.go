@@ -26,7 +26,7 @@ const termText = unit.Sp(13)
 
 // Terminal is a pod shell: k8s exec stream rendered by a vt10x emulator.
 type Terminal struct {
-	app             *App
+	app             *session
 	path, container string
 
 	vt   vt10x.Terminal
@@ -57,7 +57,7 @@ func (l *lazyWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-func newTerminal(a *App, path, container string) *Terminal {
+func newTerminal(a *session, path, container string) *Terminal {
 	t := Terminal{app: a, path: path, container: container, in: &lazyWriter{}}
 	t.vt = vt10x.New(vt10x.WithWriter(t.in), vt10x.WithSize(80, 24))
 	return &t
@@ -106,6 +106,13 @@ func (t *Terminal) start(cols, rows int) {
 	t.in.mx.Lock()
 	t.in.w = sess.Stdin
 	t.in.mx.Unlock()
+}
+
+// running reports whether the shell is still alive.
+func (t *Terminal) running() bool {
+	t.mx.Lock()
+	defer t.mx.Unlock()
+	return t.sess != nil && t.exited == ""
 }
 
 func (t *Terminal) send(s string) {
