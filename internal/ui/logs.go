@@ -48,7 +48,7 @@ type logEntry struct {
 // LogView streams logs (k9s dao TailLogs) into a virtualized list, with
 // multi-pod prefixes, JSON pretty-printing, level filtering and export.
 type LogView struct {
-	app       *App
+	app       *session
 	gvr, path string
 	previous  bool
 	cancel    context.CancelFunc
@@ -73,7 +73,7 @@ type LogView struct {
 	followBtn, wrapBtn, tsBtn, clearBtn, copyBtn, allBtn, jsonBtn, lvlBtn, dlBtn widget.Clickable
 }
 
-func newLogView(a *App, gvr, path string, previous bool) *LogView {
+func newLogView(a *session, gvr, path string, previous bool) *LogView {
 	l := LogView{app: a, gvr: gvr, path: path, previous: previous, wrap: true, allContainers: true, pretty: true}
 	l.list.Axis = layout.Vertical
 	l.sel = newLineSelect(a, l.lineText)

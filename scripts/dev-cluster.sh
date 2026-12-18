@@ -16,6 +16,9 @@ if [[ ! -x "$BIN/kind" ]]; then
 fi
 KIND="$BIN/kind"
 kc() { kubectl --kubeconfig "$KCFG" --context "kind-$NAME" "$@"; }
+# optional second cluster (multi-cluster tests), in the same kubeconfig
+NAME_B="$NAME-b"
+kc_b() { kubectl --kubeconfig "$KCFG" --context "kind-$NAME_B" "$@"; }
 
 case "${1:-up}" in
   up)
@@ -51,5 +54,25 @@ case "${1:-up}" in
   kubectl)
     shift; kc "$@"
     ;;
-  *) echo "usage: $0 up|down|kubectl ..."; exit 1 ;;
+  up-b)
+    if ! "$KIND" get clusters 2>/dev/null | grep -qx "$NAME_B"; then
+      "$KIND" create cluster --name "$NAME_B" --kubeconfig "$KCFG" --wait 120s
+    fi
+    "$KIND" export kubeconfig --name "$NAME_B" --kubeconfig "$KCFG"
+    # kind makes the last cluster current: the default one must stay
+    # kind-kubeon-dev (the other tests and "make run" open it)
+    if kubectl --kubeconfig "$KCFG" config get-contexts -o name | grep -qx "kind-$NAME"; then
+      kubectl --kubeconfig "$KCFG" config use-context "kind-$NAME"
+    fi
+    kc_b apply -f "$ROOT/testdata/fixtures-b.yaml"
+    kc_b -n demo rollout status deploy/web --timeout 180s
+    kc_b wait --for condition=established --timeout 60s crd/gadgets.only-b.kubeon.dev
+    ;;
+  down-b)
+    "$KIND" delete cluster --name "$NAME_B" --kubeconfig "$KCFG"
+    ;;
+  kubectl-b)
+    shift; kc_b "$@"
+    ;;
+  *) echo "usage: $0 up|down|kubectl ... | up-b|down-b|kubectl-b ..."; exit 1 ;;
 esac

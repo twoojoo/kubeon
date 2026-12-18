@@ -27,11 +27,14 @@ type Proposal struct {
 	Replicas  *int32 `json:"replicas,omitempty"`
 	Manifest  string `json:"manifest,omitempty"`
 	Reason    string `json:"reason,omitempty"`
+
+	// Namespaced is the scope of GVR in the cluster the proposal is for.
+	Namespaced bool `json:"-"`
 }
 
 // Path is the k9s path (ns/name or name).
 func (p *Proposal) Path() string {
-	if p.Namespace != "" && backend.IsNamespaced(p.GVR) {
+	if p.Namespace != "" && p.Namespaced {
 		return p.Namespace + "/" + p.Name
 	}
 	return p.Name
@@ -127,22 +130,22 @@ func (t *Tools) ns(a string) string {
 	return a
 }
 
-func resolveKind(k string) (string, error) {
+func (t *Tools) resolveKind(k string) (string, error) {
 	k = strings.TrimSpace(k)
 	if k == "" {
 		k = "pods"
 	}
-	if g, ok := backend.LookupAlias(k); ok {
+	if g, ok := t.Cluster.LookupAlias(k); ok {
 		return g, nil
 	}
-	if g, ok := backend.LookupAlias(strings.TrimSuffix(strings.ToLower(k), "s")); ok {
+	if g, ok := t.Cluster.LookupAlias(strings.TrimSuffix(strings.ToLower(k), "s")); ok {
 		return g, nil
 	}
 	return "", fmt.Errorf("unknown kind %q (use list_api_resources)", k)
 }
 
-func pathFor(gvr, ns, name string) string {
-	if backend.IsNamespaced(gvr) && ns != "" && !strings.Contains(name, "/") {
+func (t *Tools) pathFor(gvr, ns, name string) string {
+	if t.Cluster.IsNamespaced(gvr) && ns != "" && !strings.Contains(name, "/") {
 		return ns + "/" + name
 	}
 	return name
@@ -169,7 +172,7 @@ func (t *Tools) Run(ctx context.Context, call ToolCall) (string, error) {
 		return clip(formatOverview(c.Overview(t.ns(a.Namespace)), t.ns(a.Namespace))), nil
 
 	case "list_resources":
-		gvr, err := resolveKind(a.Kind)
+		gvr, err := t.resolveKind(a.Kind)
 		if err != nil {
 			return "", err
 		}
@@ -181,22 +184,22 @@ func (t *Tools) Run(ctx context.Context, call ToolCall) (string, error) {
 		return clip(formatTable(gvr, ns, s)), nil
 
 	case "get_resource_yaml":
-		gvr, err := resolveKind(a.Kind)
+		gvr, err := t.resolveKind(a.Kind)
 		if err != nil {
 			return "", err
 		}
-		y, err := c.YAML(gvr, pathFor(gvr, t.ns(a.Namespace), a.Name))
+		y, err := c.YAML(gvr, t.pathFor(gvr, t.ns(a.Namespace), a.Name))
 		if err != nil {
 			return "", err
 		}
 		return clip(RedactManifest(a.Kind, y)), nil
 
 	case "describe_resource":
-		gvr, err := resolveKind(a.Kind)
+		gvr, err := t.resolveKind(a.Kind)
 		if err != nil {
 			return "", err
 		}
-		d, err := c.Describe(gvr, pathFor(gvr, t.ns(a.Namespace), a.Name))
+		d, err := c.Describe(gvr, t.pathFor(gvr, t.ns(a.Namespace), a.Name))
 		if err != nil {
 			return "", err
 		}
@@ -219,7 +222,7 @@ func (t *Tools) Run(ctx context.Context, call ToolCall) (string, error) {
 		return clip(RedactText(b.String())), nil
 
 	case "get_logs":
-		gvr, err := resolveKind(a.Kind)
+		gvr, err := t.resolveKind(a.Kind)
 		if err != nil {
 			return "", err
 		}
@@ -229,7 +232,7 @@ func (t *Tools) Run(ctx context.Context, call ToolCall) (string, error) {
 		}
 		tail = min(tail, 1000)
 		opts := backend.LogOpts{Container: a.Container, AllContainers: a.Container == "", Previous: a.Previous, TailLines: tail}
-		lines, err := c.FetchLogs(ctx, gvr, pathFor(gvr, t.ns(a.Namespace), a.Name), opts, 0)
+		lines, err := c.FetchLogs(ctx, gvr, t.pathFor(gvr, t.ns(a.Namespace), a.Name), opts, 0)
 		if err != nil {
 			return "", err
 		}
@@ -265,7 +268,7 @@ func (t *Tools) Run(ctx context.Context, call ToolCall) (string, error) {
 		return out, nil
 
 	case "xray":
-		gvr, err := resolveKind(a.Kind)
+		gvr, err := t.resolveKind(a.Kind)
 		if err != nil {
 			return "", err
 		}
@@ -326,11 +329,11 @@ func (t *Tools) Run(ctx context.Context, call ToolCall) (string, error) {
 		if err := json.Unmarshal(call.Args, &p); err != nil {
 			return "", fmt.Errorf("invalid proposal: %v", err)
 		}
-		gvr, err := resolveKind(p.Kind)
+		gvr, err := t.resolveKind(p.Kind)
 		if err != nil {
 			return "", err
 		}
-		p.GVR = gvr
+		p.GVR, p.Namespaced = gvr, t.Cluster.IsNamespaced(gvr)
 		if p.Namespace == "" {
 			p.Namespace = t.Namespace
 		}
@@ -340,7 +343,7 @@ func (t *Tools) Run(ctx context.Context, call ToolCall) (string, error) {
 				return "", fmt.Errorf("scale needs replicas")
 			}
 		case "apply":
-			m, err := checkApplyManifest(&p)
+			m, err := t.checkApplyManifest(&p)
 			if err != nil {
 				return "", err
 			}
@@ -446,7 +449,7 @@ func findXPrefix(n *backend.XNode, name string) *backend.XNode {
 // it names (the card, the confirmation and the diff all use Kind/Name/
 // Namespace) and doesn't write redaction placeholders back to the cluster.
 // A missing namespace is filled in for namespaced kinds.
-func checkApplyManifest(p *Proposal) (string, error) {
+func (t *Tools) checkApplyManifest(p *Proposal) (string, error) {
 	if strings.TrimSpace(p.Manifest) == "" {
 		return "", fmt.Errorf("apply needs the full manifest")
 	}
@@ -469,7 +472,7 @@ func checkApplyManifest(p *Proposal) (string, error) {
 		return "", fmt.Errorf("manifest name %q differs from the proposal name %q", name, p.Name)
 	}
 	kind := str(obj["kind"])
-	gvr, err := resolveKind(kind)
+	gvr, err := t.resolveKind(kind)
 	if err != nil { // registry not loaded: Kind → plural resource of the GVR
 		gvr = p.GVR
 		if !strings.HasSuffix(p.GVR, "/"+strings.ToLower(kind)+"s") {
@@ -479,7 +482,7 @@ func checkApplyManifest(p *Proposal) (string, error) {
 	if kind == "" || gvr != p.GVR {
 		return "", fmt.Errorf("manifest kind %q differs from the proposal kind %q", str(obj["kind"]), p.Kind)
 	}
-	if backend.IsNamespaced(p.GVR) {
+	if p.Namespaced {
 		switch ns := str(md["namespace"]); {
 		case ns == "":
 			md["namespace"] = p.Namespace

@@ -47,7 +47,7 @@ type yamlView struct {
 	sel       *lineSelect
 }
 
-func newYAMLView(a *App) *yamlView {
+func newYAMLView(a *session) *yamlView {
 	v := &yamlView{}
 	v.list.Axis = layout.Vertical
 	v.sel = newLineSelect(a, func(i int) string { return v.raw[i] })
@@ -156,7 +156,7 @@ func validateManifest(original, edited string) (msg string, line int, warn strin
 // DiffReview shows the changes of an apply, validates them with a
 // server-side dry run, then applies through the context policy.
 type DiffReview struct {
-	app      *App
+	app      *session
 	title    string
 	path     string
 	lines    []diffLine
@@ -171,7 +171,7 @@ type DiffReview struct {
 }
 
 // newDiffReview builds the review and starts the dry run.
-func newDiffReview(a *App, title, path, gvr, before, after string, apply func()) *DiffReview {
+func newDiffReview(a *session, title, path, gvr, before, after string, apply func()) *DiffReview {
 	r := &DiffReview{app: a, title: title, path: path, apply: apply, dry: "running"}
 	r.list.Axis = layout.Vertical
 	r.sel = newLineSelect(a, func(i int) string {
@@ -213,7 +213,7 @@ func (r *DiffReview) Layout(gtx C) D {
 	if r.applyBtn.Clicked(gtx) && r.dry == "ok" && (r.add+r.del) > 0 {
 		r.done = true
 		if a.protected() {
-			a.overlay = a.guard(newConfirm(a, "Apply", fmt.Sprintf("Apply %d additions and %d deletions to %s?", r.add, r.del, r.path), true, func(bool) { r.apply() }), r.path)
+			a.openOverlay(a.guard(newConfirm(a, "Apply", fmt.Sprintf("Apply %d additions and %d deletions to %s?", r.add, r.del, r.path), true, func(bool) { r.apply() }), r.path))
 		} else {
 			r.apply()
 		}
@@ -231,7 +231,7 @@ func (r *DiffReview) Layout(gtx C) D {
 						layout.Rigid(layout.Spacer{Width: 4}.Layout),
 						layout.Rigid(func(gtx C) D { return badge(gtx, th, fmt.Sprintf("−%d", r.del), pal.Err, withAlpha(pal.Err, 0x26)) }),
 						layout.Flexed(1, layout.Spacer{}.Layout),
-						layout.Rigid(func(gtx C) D { return lbl(gtx, th, fontMono, 11.5, pal.TextDim, r.path) }),
+						layout.Rigid(func(gtx C) D { return lbl(gtx, th, fontMono, 11.5, pal.TextDim, r.path+"  ·  "+a.ctx) }),
 					)
 				}),
 				layout.Rigid(layout.Spacer{Height: 10}.Layout),

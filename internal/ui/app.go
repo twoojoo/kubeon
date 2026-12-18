@@ -2,12 +2,10 @@
 package ui
 
 import (
-	"context"
 	"fmt"
 	"image"
 	"log/slog"
 	"math"
-	"slices"
 	"sync"
 	"time"
 
@@ -22,6 +20,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"github.com/twoojoo/kubeon/internal/ai"
 	"github.com/twoojoo/kubeon/internal/backend"
 	"github.com/twoojoo/kubeon/internal/notify"
 	"github.com/twoojoo/kubeon/internal/prefs"
@@ -46,43 +45,30 @@ type App struct {
 	inboxMx sync.Mutex
 	inbox   []func()
 
-	contexts   []string
-	cluster    *backend.Cluster
-	pfStates   map[string]string // last state seen per tunnel id (onForwardChange)
-	connecting string
-	connErr    error
-	namespaces []string
-	ns         string // "" = all namespaces
+	contexts  []string
+	sessions  []*session // open clusters, in bar order
+	cur       *session   // the one on screen (never nil; empty before the first cluster)
+	bar       clusterBar
+	restoring bool          // re-opening the clusters of the last run
+	connSlots chan struct{} // bounds the connections made while restoring
+	dropFocus bool          // clear the keyboard focus on the next frame
+	aiCfg     *ai.Config
+	drafts    map[string]string // unsaved YAML edits, by context and object
 
 	status    string
 	statusErr bool
 	statusAt  time.Time
 
-	sidebar *Sidebar
-	title   *TitleBar
-	ai      *AIPanel
-	prefs   *prefs.Prefs
+	title *TitleBar
+	prefs *prefs.Prefs
 
 	maximized, winFocused  bool
 	rootTag                int
 	pointer                image.Point
 	pendingCopy            *string
-	tabs                   []*tabState
-	tabIdx                 int
-	newTabBtn              widget.Clickable
 	backdropTag, dialogTag int
-	view                   *ResourceView
-	ovw                    *OverviewView
-	xray                   *XRayView
-	san                    *SanitizerView
-	rbac                   *RBACView
-	page                   string // current gvr, overviewGVR or xrayPage
-	navStack               []navState
-	drawer                 *Drawer
-	dock                   *Dock
 	overlay                overlay
 
-	ctxBtn        widget.Clickable
 	pfBtn         widget.Clickable
 	bellBtn       widget.Clickable
 	updBtn        widget.Clickable
@@ -96,11 +82,9 @@ type App struct {
 	lineSel       *lineSelect // line selection with the focus (this frame)
 	lineSelPrev   *lineSelect
 
-	events       []backend.HealthEvent
-	unread       int
-	notifyOn     bool
-	notifier     *notify.Notifier
-	healthCancel context.CancelFunc
+	events   []clusterEvent // of every open cluster
+	notifyOn bool
+	notifier *notify.Notifier
 
 	onInvalidate func() // headless harness hook
 }
@@ -129,44 +113,21 @@ func Run(opts Options) error {
 }
 
 func newApp(opts Options, w *app.Window) *App {
-	a := App{opts: opts, th: newTheme(), ns: opts.Namespace, w: w, notifyOn: true, prefs: prefs.Load(), tipTags: map[string]*tipTag{}, sels: map[string]*selState{}}
+	a := App{opts: opts, th: newTheme(), w: w, notifyOn: true, prefs: prefs.Load(), tipTags: map[string]*tipTag{}, sels: map[string]*selState{},
+		aiCfg: ai.LoadConfig(), drafts: map[string]string{}, connSlots: make(chan struct{}, maxRestoreConnects)}
 	setTheme(a.th, a.prefs.Theme)
 	if w != nil {
 		a.notifier = notify.New(AppName)
 	}
-	a.sidebar = newSidebar(&a)
 	a.title = newTitleBar(&a)
-	a.ai = newAIPanel(&a)
-	a.view = newResourceView(&a)
-	a.ovw = newOverview(&a)
-	a.xray = newXRay(&a)
-	a.san = newSanitizer(&a)
-	a.rbac = newRBACView(&a)
-	a.drawer = newDrawer(&a)
-	a.dock = newDock(&a)
+	a.cur = newSession(&a, "")
 	return &a
 }
 
-// ensureResources reloads the process-wide resource registry when an
-// abandoned, slower connect to another context overwrote it.
-func (a *App) ensureResources() {
-	c := a.cluster
-	if c == nil || c.ResourcesLoaded() {
-		return
-	}
-	go func() {
-		if err := c.RefreshResources(); err != nil {
-			return
-		}
-		a.post(func() {
-			if a.cluster == c {
-				a.sidebar.reload(c)
-			}
-		})
-	}()
-}
+// maxRestoreConnects is how many background clusters connect at once on start.
+const maxRestoreConnects = 3
 
-// start lists contexts and connects to the initial one.
+// start lists contexts and opens the clusters of the last run, or the initial one.
 func (a *App) start() {
 	if err := a.prefs.LoadError; err != nil {
 		a.flash("Settings reset: "+err.Error(), true)
@@ -175,17 +136,25 @@ func (a *App) start() {
 	opts := a.opts
 	names, current, err := backend.Contexts(opts.Kubeconfig)
 	if err != nil {
-		a.connErr = err
+		a.cur.connErr = err
 	}
 	a.contexts = safety.FilterContexts(names)
+	a.cur.firstNS, a.cur.firstRes = opts.Namespace, opts.Resource
 	target := opts.Context
+	if target == "" && a.restore() {
+		return
+	}
 	if target == "" {
 		target = current
 	}
 	if target != "" {
-		a.connect(target)
+		if err := safety.CheckContext(target); err != nil {
+			a.cur.connErr = err
+			return
+		}
+		a.openCluster(target)
 	} else if err == nil {
-		a.connErr = fmt.Errorf("no usable context in %s", opts.Kubeconfig)
+		a.cur.connErr = fmt.Errorf("no usable context in %s", opts.Kubeconfig)
 	}
 }
 
@@ -228,15 +197,8 @@ func (a *App) drain() {
 }
 
 func (a *App) shutdown() {
-	if a.healthCancel != nil {
-		a.healthCancel()
-	}
-	a.view.close()
-	a.ovw.close()
-	a.xray.close()
-	a.dock.closeAll()
-	if a.cluster != nil {
-		a.cluster.Close()
+	for _, s := range a.sessions {
+		s.release()
 	}
 }
 
@@ -249,89 +211,7 @@ func (a *App) flash(msg string, isErr bool) {
 	a.invalidate()
 }
 
-// do runs fn in background and flashes its outcome.
-func (a *App) do(desc string, fn func() error) {
-	a.flash(desc+"…", false)
-	go func() {
-		err := fn()
-		a.post(func() {
-			if err != nil {
-				a.flash(fmt.Sprintf("%s failed: %v", desc, err), true)
-				return
-			}
-			a.flash(desc+" — done", false)
-		})
-	}()
-}
-
-func (a *App) connect(kctx string) {
-	if err := safety.CheckContext(kctx); err != nil {
-		a.connErr = err
-		return
-	}
-	a.view.close()
-	a.ovw.close()
-	a.xray.close()
-	a.dock.closeAll()
-	a.drawer.close()
-	if a.cluster != nil {
-		a.cluster.Close()
-		a.cluster = nil
-	}
-	if a.healthCancel != nil {
-		a.healthCancel()
-		a.healthCancel = nil
-	}
-	a.connecting, a.connErr = kctx, nil
-	go func() {
-		c, err := backend.Connect(a.opts.Kubeconfig, kctx)
-		var nss []string
-		if err == nil {
-			nss, _ = c.Namespaces()
-		}
-		a.post(func() {
-			if a.connecting != kctx {
-				if c != nil {
-					c.Close()
-				}
-				a.ensureResources()
-				return
-			}
-			a.connecting = ""
-			if err != nil {
-				a.connErr = err
-				return
-			}
-			a.cluster, a.namespaces = c, nss
-			a.pfStates = nil
-			c.OnForwardChange(func(f backend.PortForward) { a.post(func() { a.onForwardChange(c, f) }) })
-			a.ensureResources()
-			a.ai.reset()
-			a.tabs, a.tabIdx = nil, 0
-			a.startSavedForwards(c)
-			a.events, a.unread = nil, 0
-			a.startHealth(c)
-			a.sidebar.reload(c)
-			a.ns = a.prefs.LastNamespace(c.Context)
-			if a.opts.Namespace != "" { // --namespace only applies to the first connect
-				a.ns, a.opts.Namespace = a.opts.Namespace, ""
-			}
-			if a.ns != "" && len(nss) > 0 && !slices.Contains(nss, a.ns) {
-				a.ns = "" // deleted since (an empty list = no list permission: keep it)
-			}
-			res := a.opts.Resource
-			if res == "" {
-				res = overviewGVR
-			} else if g, ok := backend.LookupAlias(res); ok {
-				res = g
-			}
-			a.openResource(res)
-			a.flash(fmt.Sprintf("Connected to %s (%s)", c.Context, c.Version()), false)
-		})
-	}()
-}
-
-func (a *App) refreshNamespaces() {
+func (a *session) refreshNamespaces() {
 	c := a.cluster
 	if c == nil {
 		return
@@ -339,24 +219,28 @@ func (a *App) refreshNamespaces() {
 	go func() {
 		nss, err := c.Namespaces()
 		if err == nil {
-			a.post(func() { a.namespaces = nss })
+			a.post(func() {
+				if a.cluster == c {
+					a.namespaces = nss
+				}
+			})
 		}
 	}()
 }
 
 // openResource navigates from the sidebar/palette: resets history.
-func (a *App) openResource(gvr string) {
+func (a *session) openResource(gvr string) {
 	a.navStack = nil
 	a.show(navState{page: gvr, gvr: gvr})
 }
 
-func (a *App) setNamespace(ns string) {
+func (a *session) setNamespace(ns string) {
 	a.ns = ns
 	a.show(a.current())
 }
 
 // textFocused reports whether a text input currently owns the keyboard.
-func (a *App) textFocused(gtx C) bool {
+func (a *session) textFocused(gtx C) bool {
 	if a.overlay != nil {
 		return true
 	}
@@ -372,12 +256,17 @@ func (a *App) layout(gtx C) {
 	a.frame++
 	a.selWasFocused, a.selFocused = a.selFocused, false
 	a.lineSelPrev, a.lineSel = a.lineSel, nil
+	if a.dropFocus {
+		a.dropFocus = false
+		gtx.Execute(key.FocusCmd{})
+	}
 	fill(gtx, pal.Bg)
 	if a.overlay != nil && a.overlay.Done() {
 		a.overlay = nil
 		gtx.Execute(key.FocusCmd{})
 	}
-	a.handleKeys(gtx)
+	a.cur.handleKeys(gtx)
+	s := a.cur // a shortcut may have switched cluster
 	if a.pendingCopy != nil {
 		copyText(gtx, *a.pendingCopy)
 		a.flash("Copied to clipboard", false)
@@ -402,24 +291,26 @@ func (a *App) layout(gtx C) {
 		layout.Rigid(a.title.Layout),
 		layout.Flexed(1, func(gtx C) D {
 			return layout.Flex{}.Layout(gtx,
-				layout.Rigid(a.sidebar.Layout),
+				layout.Rigid(a.layoutClusterBar),
 				layout.Rigid(func(gtx C) D { return vline(gtx, pal.Border) }),
-				layout.Flexed(1, a.layoutMain),
+				layout.Rigid(s.sidebar.Layout),
+				layout.Rigid(func(gtx C) D { return vline(gtx, pal.Border) }),
+				layout.Flexed(1, s.layoutMain),
 				layout.Rigid(func(gtx C) D {
-					if !a.ai.open {
+					if !s.ai.open {
 						return D{}
 					}
 					return layout.Flex{}.Layout(gtx,
 						layout.Rigid(func(gtx C) D { return vline(gtx, pal.Border) }),
-						layout.Rigid(a.ai.Layout),
+						layout.Rigid(s.ai.Layout),
 					)
 				}),
 			)
 		}),
-		layout.Rigid(a.layoutStatus),
+		layout.Rigid(s.layoutStatus),
 	)
 
-	a.layoutPolicyFrame(gtx)
+	a.cur.layoutPolicyFrame(gtx)
 	if a.overlay != nil {
 		a.layoutModal(gtx)
 	}
@@ -491,7 +382,7 @@ func (a *App) layoutModal(gtx C) {
 	st.Pop()
 }
 
-func (a *App) layoutMain(gtx C) D {
+func (a *session) layoutMain(gtx C) D {
 	if a.cluster == nil {
 		return a.layoutWelcome(gtx)
 	}
@@ -542,7 +433,7 @@ func (a *App) layoutMain(gtx C) D {
 	)
 }
 
-func (a *App) layoutWelcome(gtx C) D {
+func (a *session) layoutWelcome(gtx C) D {
 	return layout.Center.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
@@ -577,16 +468,31 @@ func (a *App) layoutWelcome(gtx C) D {
 				if a.ctxBtn.Clicked(gtx) {
 					a.pickContext()
 				}
+				if a.retryBtn.Clicked(gtx) {
+					a.connect()
+				}
 				if a.connecting != "" {
 					return D{}
 				}
-				return pillButton(gtx, a.th, &a.ctxBtn, icCluster, "Choose context", pal.TextBright, pal.Accent)
+				choose := func(gtx C) D {
+					return pillButton(gtx, a.th, &a.ctxBtn, icCluster, "Choose context", pal.TextBright, pal.Accent)
+				}
+				if a.ctx == "" || a.connErr == nil {
+					return choose(gtx)
+				}
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						return pillButton(gtx, a.th, &a.retryBtn, icRestart, "Retry", pal.TextBright, pal.Accent)
+					}),
+					layout.Rigid(layout.Spacer{Width: 8}.Layout),
+					layout.Rigid(choose),
+				)
 			}),
 		)
 	})
 }
 
-func (a *App) layoutStatus(gtx C) D {
+func (a *session) layoutStatus(gtx C) D {
 	h := gtx.Dp(26)
 	gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = h, h
 	fill(gtx, pal.Accent)
@@ -599,13 +505,13 @@ func (a *App) layoutStatus(gtx C) D {
 		}
 	}
 	if a.pfBtn.Clicked(gtx) {
-		a.overlay = newPortForwardPanel(a)
+		a.openOverlay(newPortForwardPanel(a))
 	}
 	if a.bellBtn.Clicked(gtx) {
-		a.overlay = newNotifPanel(a)
+		a.openOverlay(newNotifPanel(a))
 	}
 	if a.updBtn.Clicked(gtx) && a.upd.rel != nil {
-		a.overlay = newUpdateDialog(a)
+		a.overlay = newUpdateDialog(a.App)
 	}
 	return insetHV(10, 0).Layout(gtx, func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -670,7 +576,7 @@ func (a *App) layoutStatus(gtx C) D {
 				})
 			})),
 			layout.Rigid(center(func(gtx C) D {
-				if a.cluster == nil {
+				if len(a.sessions) == 0 {
 					return D{}
 				}
 				return layout.Inset{Right: 6}.Layout(gtx, func(gtx C) D {
@@ -679,17 +585,17 @@ func (a *App) layoutStatus(gtx C) D {
 						switch {
 						case !a.notifyOn:
 							ic = icBellOff
-						case a.unread > 0:
+						case a.totalUnread() > 0:
 							ic = icBellActive
 						}
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 							layout.Rigid(func(gtx C) D { return mdi(gtx, ic, fg, 16) }),
 							layout.Rigid(func(gtx C) D {
-								if a.unread == 0 {
+								if a.totalUnread() == 0 {
 									return D{}
 								}
 								return layout.Inset{Left: 3}.Layout(gtx, func(gtx C) D {
-									return badge(gtx, th, itoa(a.unread), pal.OnAccent, pal.Err)
+									return badge(gtx, th, itoa(a.totalUnread()), pal.OnAccent, pal.Err)
 								})
 							}),
 						)
@@ -735,7 +641,7 @@ func (a *App) invalidate() {
 }
 
 // pageTitleSafe names the current main page (for assistant context).
-func (a *App) pageTitleSafe() string {
+func (a *session) pageTitleSafe() string {
 	switch a.page {
 	case overviewGVR:
 		return "Cluster overview"

@@ -27,7 +27,7 @@ func TestUIOverviewLinks(t *testing.T) {
 	a.openResource(overviewGVR)
 	h.waitFor("warnings", func() bool { return a.ovw.data != nil && len(a.ovw.warnCl) > 0 })
 	w := a.ovw.data.Warnings[0]
-	gvr, path, ok := warningTarget(&w)
+	gvr, path, ok := a.ovw.warningTarget(&w)
 	if !ok {
 		t.Fatalf("warning %+v not linkable", w)
 	}

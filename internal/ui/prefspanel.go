@@ -11,7 +11,7 @@ import (
 
 // PrefsPanel edits appearance, context safety, bookmarks and forwards.
 type PrefsPanel struct {
-	app  *App
+	app  *session
 	done bool
 
 	darkBtn, lightBtn, protBtn, roBtn, pfBtn, closeBtn widget.Clickable
@@ -22,7 +22,7 @@ type PrefsPanel struct {
 	list                                               widget.List
 }
 
-func newPrefsPanel(a *App) *PrefsPanel {
+func newPrefsPanel(a *session) *PrefsPanel {
 	p := &PrefsPanel{app: a, bmDel: map[string]*widget.Clickable{}, bmOpen: map[string]*widget.Clickable{}, scaleBtn: map[string]*widget.Clickable{}}
 	p.list.Axis = layout.Vertical
 	return p
@@ -81,7 +81,7 @@ func (p *PrefsPanel) Layout(gtx C) D {
 		save()
 	}
 	if p.pfBtn.Clicked(gtx) {
-		a.overlay = newPortForwardPanel(a)
+		a.openOverlay(newPortForwardPanel(a))
 		return D{}
 	}
 	if p.closeBtn.Clicked(gtx) {

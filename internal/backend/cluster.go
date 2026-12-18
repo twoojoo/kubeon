@@ -11,11 +11,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
@@ -71,7 +71,20 @@ func Connect(kubeconfig, kctx string) (*Cluster, error) {
 	if kubeconfig == "" {
 		return nil, errors.New("no kubeconfig path given")
 	}
-	flags := genericclioptions.NewConfigFlags(false)
+	if kctx == "" {
+		_, cur, err := Contexts(kubeconfig)
+		if err != nil {
+			return nil, err
+		}
+		if cur == "" {
+			return nil, errors.New("no current context in the kubeconfig")
+		}
+		kctx = cur
+	}
+	// The kubeconfig is read once (persistent flags): a context renamed or
+	// pointed elsewhere while the cluster is open must never move its
+	// actions to another server. Reconnecting reads it again.
+	flags := genericclioptions.NewConfigFlags(true)
 	kc, ctxName, timeout := kubeconfig, kctx, callTimeout
 	if len(filepath.SplitList(kc)) > 1 {
 		// a path list (release builds, from $KUBECONFIG): client-go merges
@@ -83,16 +96,18 @@ func Connect(kubeconfig, kctx string) (*Cluster, error) {
 		flags.KubeConfig = &kc
 	}
 	flags.Timeout = &timeout
-	if ctxName != "" {
-		flags.Context = &ctxName
-	}
+	flags.Context = &ctxName
 	cfg := client.NewConfig(flags)
-	if ctxName == "" {
-		n, err := cfg.CurrentContextName()
-		if err != nil {
-			return nil, err
-		}
-		ctxName = n
+	pinned, err := cfg.RESTConfig()
+	if err != nil {
+		return nil, fmt.Errorf("connect %q: %w", ctxName, err)
+	}
+	// helm copies the flags into new ones, which read the file again: this
+	// hook goes along and hands out the pinned server and credentials
+	flags.WrapConfigFn = func(c *rest.Config) *rest.Config {
+		p := rest.CopyConfig(pinned)
+		p.Timeout = c.Timeout
+		return p
 	}
 	conn, err := client.InitConnection(cfg, slog.Default())
 	if err != nil && (conn == nil || !conn.ConnectionOK()) {
@@ -112,7 +127,7 @@ func Connect(kubeconfig, kctx string) (*Cluster, error) {
 		factory:    f,
 	}
 	if err := c.RefreshResources(); err != nil {
-		f.Terminate()
+		c.Close()
 		return nil, fmt.Errorf("load resources: %w", err)
 	}
 
@@ -126,38 +141,32 @@ func Connect(kubeconfig, kctx string) (*Cluster, error) {
 // RefreshResources drops the discovery cache and reloads k9s resource metas
 // (picks up newly installed CRDs).
 func (c *Cluster) RefreshResources() error {
-	resMx.Lock()
-	defer resMx.Unlock()
 	if d, err := c.conn.CachedDiscovery(); err == nil {
 		d.Invalidate()
 	}
-	resFor = nil
-	if err := dao.MetaAccess.LoadResources(c.factory); err != nil {
+	m := dao.NewMeta()
+	if err := m.LoadResources(c.factory); err != nil {
 		return err
 	}
-	resFor = c
+	dao.SetMeta(c.factory, m)
 	return nil
 }
 
-// The k9s resource registry (dao.MetaAccess) is process-wide: resFor is the
-// cluster it currently describes.
-var (
-	resMx  sync.Mutex
-	resFor *Cluster
-)
-
-// ResourcesLoaded reports whether the process-wide resource registry holds
-// c's discovery (a slower, abandoned Connect may have replaced it).
-func (c *Cluster) ResourcesLoaded() bool {
-	resMx.Lock()
-	defer resMx.Unlock()
-	return resFor == c
+// meta is the resource registry of this cluster (an empty one for nil or an
+// unconnected cluster).
+func (c *Cluster) meta() *dao.Meta {
+	if c == nil || c.factory == nil {
+		return dao.MetaAccess
+	}
+	return dao.MetaOf(c.factory)
 }
 
 // Close stops all informers and port-forwards.
 func (c *Cluster) Close() {
 	c.stopAllForwards()
 	c.factory.Terminate()
+	dao.SetMeta(c.factory, nil)
+	client.DropMetrics(c.conn)
 }
 
 // Version returns the api-server version.
@@ -226,8 +235,8 @@ type ResourceInfo struct {
 // Resources lists API resources known to k9s' registry (core + CRDs).
 func (c *Cluster) Resources() []ResourceInfo {
 	var out []ResourceInfo
-	for _, gvr := range dao.MetaAccess.AllGVRs() {
-		m, err := dao.MetaAccess.MetaFor(gvr)
+	for _, gvr := range c.meta().AllGVRs() {
+		m, err := c.meta().MetaFor(gvr)
 		if err != nil || dao.IsK9sMeta(m) || !dao.IsK8sMeta(m) {
 			continue
 		}
@@ -255,14 +264,14 @@ func (c *Cluster) Resources() []ResourceInfo {
 }
 
 // IsNamespaced reports whether the gvr is namespaced.
-func IsNamespaced(gvr string) bool {
-	ok, err := dao.MetaAccess.IsNamespaced(client.NewGVR(gvr))
+func (c *Cluster) IsNamespaced(gvr string) bool {
+	ok, err := c.meta().IsNamespaced(client.NewGVR(gvr))
 	return err != nil || ok
 }
 
 // CanVerb reports whether the gvr supports a verb (per discovery).
-func CanVerb(gvr, verb string) bool {
-	m, err := dao.MetaAccess.MetaFor(client.NewGVR(gvr))
+func (c *Cluster) CanVerb(gvr, verb string) bool {
+	m, err := c.meta().MetaFor(client.NewGVR(gvr))
 	if err != nil {
 		return false
 	}
@@ -284,27 +293,23 @@ var extraAliases = map[string]string{
 
 // LookupAlias resolves a k9s-style command (po, deploy, svc, CRD names,
 // full gvr) to a gvr.
-func LookupAlias(cmd string) (string, bool) {
+func (c *Cluster) LookupAlias(cmd string) (string, bool) {
 	cmd = strings.ToLower(cmd)
 	if g, ok := extraAliases[cmd]; ok {
 		return g, true
 	}
 	if strings.Count(cmd, "/") >= 1 {
-		if _, err := dao.MetaAccess.MetaFor(client.NewGVR(cmd)); err == nil {
+		if _, err := c.meta().MetaFor(client.NewGVR(cmd)); err == nil {
 			return cmd, true
 		}
 	}
-	if g := dao.MetaAccess.Lookup(cmd); g != client.NoGVR {
+	if g := c.meta().Lookup(cmd); g != client.NoGVR {
 		return g.String(), true
 	}
-	for _, r := range lookupFallback() {
+	for _, r := range c.Resources() {
 		if strings.EqualFold(r.Kind, cmd) || r.Name == cmd || r.Name+"."+r.Group == cmd {
 			return r.GVR, true
 		}
 	}
 	return "", false
-}
-
-func lookupFallback() []ResourceInfo {
-	return (&Cluster{}).Resources()
 }

@@ -191,7 +191,7 @@ func (c *Cluster) apply(gvr, manifest string, dryRun bool) error {
 	switch ns := u.GetNamespace(); {
 	case ns != "":
 		ri = dial.Resource(client.NewGVR(gvr).GVR()).Namespace(ns)
-	case IsNamespaced(gvr):
+	case c.IsNamespaced(gvr):
 		return errors.New("manifest has no metadata.namespace")
 	}
 	ctx, cancel := timeoutCtx()

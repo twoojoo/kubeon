@@ -64,6 +64,7 @@ type EffectiveRule struct {
 
 // RBACIndex is a snapshot of bindings and roles.
 type RBACIndex struct {
+	c            *Cluster
 	roles        map[string]rbacv1.Role // ns/name
 	clusterRoles map[string]rbacv1.ClusterRole
 	rbs          []rbacv1.RoleBinding
@@ -71,9 +72,31 @@ type RBACIndex struct {
 	Subjects     []Subject
 }
 
+// waitSynced loads the caches of some resources (by namespace) and waits for
+// them, at most d: a single list gives up after 500ms. Resources that can't be
+// listed are skipped.
+func (c *Cluster) waitSynced(d time.Duration, gvrs map[*client.GVR]string) {
+	for deadline := time.Now().Add(d); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		ready := true
+		for g, ns := range gvrs {
+			if ok, err := c.factory.HasSynced(g, ns); err == nil && !ok {
+				ready = false
+			}
+		}
+		if ready {
+			return
+		}
+	}
+}
+
 // RBAC builds an index from the informer caches.
 func (c *Cluster) RBAC() *RBACIndex {
-	idx := &RBACIndex{roles: map[string]rbacv1.Role{}, clusterRoles: map[string]rbacv1.ClusterRole{}}
+	// a half-loaded index would answer "denied" for what is allowed
+	c.waitSynced(10*time.Second, map[*client.GVR]string{
+		client.RoGVR: client.BlankNamespace, client.RobGVR: client.BlankNamespace, client.SaGVR: client.BlankNamespace,
+		client.CrGVR: client.ClusterScope, client.CrbGVR: client.ClusterScope,
+	})
+	idx := &RBACIndex{c: c, roles: map[string]rbacv1.Role{}, clusterRoles: map[string]rbacv1.ClusterRole{}}
 	for _, r := range listTyped[rbacv1.Role](c, client.RoGVR, client.BlankNamespace) {
 		idx.roles[r.Namespace+"/"+r.Name] = r
 	}
@@ -219,14 +242,14 @@ type Query struct {
 }
 
 // ParseResource resolves "pods", "deploy", "pods/log" to group+resource.
-func ParseResource(s string) (group, resource, sub string) {
+func (c *Cluster) ParseResource(s string) (group, resource, sub string) {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexByte(s, '/'); i > 0 && !strings.Contains(s[i+1:], "/") {
-		if _, ok := LookupAlias(s[:i]); ok {
+		if _, ok := c.LookupAlias(s[:i]); ok {
 			s, sub = s[:i], s[i+1:]
 		}
 	}
-	if g, ok := LookupAlias(s); ok {
+	if g, ok := c.LookupAlias(s); ok {
 		gv := client.NewGVR(g)
 		return gv.G(), gv.R(), sub
 	}
@@ -234,18 +257,18 @@ func ParseResource(s string) (group, resource, sub string) {
 }
 
 // clusterScoped reports whether group/resource is a known cluster-scoped kind.
-func clusterScoped(group, resource string) bool {
-	g, ok := LookupAlias(resource)
+func (c *Cluster) clusterScoped(group, resource string) bool {
+	g, ok := c.LookupAlias(resource)
 	if !ok || client.NewGVR(g).G() != group {
 		return false
 	}
-	return !IsNamespaced(g)
+	return !c.IsNamespaced(g)
 }
 
 // Check evaluates a query locally and returns the matching rules.
 func (idx *RBACIndex) Check(sub Subject, q Query) (bool, []EffectiveRule) {
 	var match []EffectiveRule
-	cluster := clusterScoped(q.Group, q.Resource)
+	cluster := idx.c != nil && idx.c.clusterScoped(q.Group, q.Resource)
 	for _, er := range idx.Rules(sub) {
 		// RoleBindings grant only inside their namespace, never on
 		// cluster-scoped resources (nodes, namespaces, PVs…)

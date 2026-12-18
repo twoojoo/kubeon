@@ -8,17 +8,17 @@ import (
 )
 
 // protected reports whether the connected context is production-like.
-func (a *App) protected() bool {
+func (a *session) protected() bool {
 	return a.cluster != nil && a.prefs.Protected(a.cluster.Context)
 }
 
 // readOnly reports whether the connected context forbids mutations.
-func (a *App) readOnly() bool {
+func (a *session) readOnly() bool {
 	return a.cluster != nil && a.prefs.ReadOnly(a.cluster.Context)
 }
 
 // allowMutation is the gate in front of every state-changing action.
-func (a *App) allowMutation(what string) bool {
+func (a *session) allowMutation(what string) bool {
 	if a.readOnly() {
 		a.flash(fmt.Sprintf("%s blocked: context %s is read-only", what, a.cluster.Context), true)
 		return false
@@ -28,7 +28,7 @@ func (a *App) allowMutation(what string) bool {
 
 // guard applies the context policy to a confirmation: on protected
 // contexts the user must type the resource name.
-func (a *App) guard(c *Confirm, path string) *Confirm {
+func (a *session) guard(c *Confirm, path string) *Confirm {
 	if a.protected() {
 		c.typeName = shortName(path)
 		c.prodCtx = a.cluster.Context
@@ -38,15 +38,15 @@ func (a *App) guard(c *Confirm, path string) *Confirm {
 }
 
 // confirmMutation shows a policy-aware confirmation, then runs fn.
-func (a *App) confirmMutation(title, msg, path string, danger bool, fn func()) {
+func (a *session) confirmMutation(title, msg, path string, danger bool, fn func()) {
 	if !a.allowMutation(title) {
 		return
 	}
-	a.overlay = a.guard(newConfirm(a, title, msg, danger, func(bool) { fn() }), path)
+	a.openOverlay(a.guard(newConfirm(a, title, msg, danger, func(bool) { fn() }), path))
 }
 
 // layoutPolicyFrame outlines the window on protected contexts.
-func (a *App) layoutPolicyFrame(gtx C) {
+func (a *session) layoutPolicyFrame(gtx C) {
 	if !a.protected() {
 		return
 	}
@@ -60,7 +60,7 @@ func (a *App) layoutPolicyFrame(gtx C) {
 }
 
 // policyBadges draws PRODUCTION / READ-ONLY pills.
-func (a *App) policyBadges(gtx C) D {
+func (a *session) policyBadges(gtx C) D {
 	if a.cluster == nil {
 		return D{}
 	}

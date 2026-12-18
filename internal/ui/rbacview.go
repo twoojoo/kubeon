@@ -18,7 +18,7 @@ const rbacPage = "rbac-explorer"
 // RBACView explores subjects, their effective permissions, can-i checks and
 // reverse "who can" queries.
 type RBACView struct {
-	app             *App
+	app             *session
 	idx             *backend.RBACIndex
 	sel             int
 	who             bool // reverse query mode
@@ -43,7 +43,7 @@ type RBACView struct {
 	rules      []backend.EffectiveRule
 }
 
-func newRBACView(a *App) *RBACView {
+func newRBACView(a *session) *RBACView {
 	v := &RBACView{app: a, sel: -1, subBtns: map[string]*widget.Clickable{}, linkBtns: map[string]*widget.Clickable{}}
 	for _, e := range []*widget.Editor{&v.filter, &v.verb, &v.res, &v.ns} {
 		e.SingleLine, e.Submit = true, true
@@ -123,7 +123,7 @@ func (v *RBACView) refreshRules() {
 }
 
 func (v *RBACView) query() backend.Query {
-	g, r, sub := backend.ParseResource(v.res.Text())
+	g, r, sub := v.app.cluster.ParseResource(v.res.Text())
 	return backend.Query{Verb: strings.TrimSpace(v.verb.Text()), Group: g, Resource: r, Subresource: sub, Namespace: strings.TrimSpace(v.ns.Text())}
 }
 

@@ -6,13 +6,12 @@ import "testing"
 
 func TestRBAC(t *testing.T) {
 	c := devCluster(t)
-	c.Watch("rbac.authorization.k8s.io/v1/clusterrolebindings", "", func(*Snapshot) {}).Close()
 	idx := c.RBAC()
 	if len(idx.Subjects) < 5 {
 		t.Fatalf("subjects %d", len(idx.Subjects))
 	}
 	admins := Subject{Kind: "Group", Name: "system:masters"}
-	g, r, sub := ParseResource("pods")
+	g, r, sub := c.ParseResource("pods")
 	ok, rules := idx.Check(admins, Query{Verb: "delete", Group: g, Resource: r, Subresource: sub, Namespace: "demo"})
 	if !ok || len(rules) == 0 {
 		t.Fatal("system:masters must be able to delete pods")
@@ -31,7 +30,7 @@ func TestRBAC(t *testing.T) {
 	if len(who) == 0 {
 		t.Fatal("someone must delete nodes")
 	}
-	gl, rl, sl := ParseResource("pods/log")
+	gl, rl, sl := c.ParseResource("pods/log")
 	if gl != "" || rl != "pods" || sl != "log" {
 		t.Fatalf("parse pods/log: %q %q %q", gl, rl, sl)
 	}

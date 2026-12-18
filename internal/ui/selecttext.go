@@ -81,3 +81,16 @@ func (a *App) pruneSels() {
 func (a *App) selLbl(gtx C, key string, f font.Font, size unit.Sp, c colorNRGBA, s string) D {
 	return a.selText(gtx, key, f, size, c, s, 1)
 }
+
+// Texts of a session: two clusters showing the same object don't share state.
+func (a *session) selText(gtx C, key string, f font.Font, size unit.Sp, c colorNRGBA, s string, maxLines int) D {
+	return a.App.selText(gtx, a.key(key), f, size, c, s, maxLines)
+}
+
+func (a *session) selLbl(gtx C, key string, f font.Font, size unit.Sp, c colorNRGBA, s string) D {
+	return a.selText(gtx, key, f, size, c, s, 1)
+}
+
+func (a *session) tipLbl(gtx C, key string, f font.Font, size unit.Sp, c colorNRGBA, s string) D {
+	return a.App.tipLbl(gtx, a.key(key), f, size, c, s)
+}

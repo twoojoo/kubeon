@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -87,12 +88,12 @@ func (v *ResourceView) shell() {
 					return
 				}
 				if a.protected() {
-					a.overlay = a.guard(newConfirm(a, "Open shell", fmt.Sprintf("Open an interactive shell in %s/%s?", path, co), true,
+					a.openOverlay(a.guard(newConfirm(a, "Open shell", fmt.Sprintf("Open an interactive shell in %s/%s?", path, co), true,
 						func(bool) {
 							if !a.stale(c) {
 								a.dock.openShell(path, co)
 							}
-						}), path)
+						}), path))
 					return
 				}
 				a.dock.openShell(path, co)
@@ -101,9 +102,9 @@ func (v *ResourceView) shell() {
 				open(cc[0])
 				return
 			}
-			p := newPicker(a, "Shell into container", cc, false, open)
+			p := newPicker(a, "Shell into container on "+a.ctx, cc, false, open)
 			p.icon = icTerminal
-			a.overlay = p
+			a.openOverlay(p)
 		})
 	}()
 }
@@ -128,7 +129,7 @@ func (v *ResourceView) scale() {
 				a.flash("replicas: "+err.Error(), true)
 				return
 			}
-			p := newPicker(a, fmt.Sprintf("Scale %s (current %d) — type replicas", path, cur), nil, true, func(s string) {
+			p := newPicker(a, fmt.Sprintf("Scale %s on %s (current %d) — type replicas", path, a.ctx, cur), nil, true, func(s string) {
 				if a.stale(c) {
 					return
 				}
@@ -146,13 +147,13 @@ func (v *ResourceView) scale() {
 					})
 				}
 				if a.protected() {
-					a.overlay = a.guard(newConfirm(a, "Scale", fmt.Sprintf("Scale %s from %d to %d replicas?", path, cur, n), true, func(bool) { run() }), path)
+					a.openOverlay(a.guard(newConfirm(a, "Scale", fmt.Sprintf("Scale %s from %d to %d replicas?", path, cur, n), true, func(bool) { run() }), path))
 					return
 				}
 				run()
 			})
 			p.editor.SetText(strconv.Itoa(int(cur)))
-			a.overlay = p
+			a.openOverlay(p)
 		})
 	}()
 }
@@ -188,19 +189,19 @@ func (v *ResourceView) confirmDeleteID(id string) {
 		})
 		return
 	}
-	if isHelm(v.gvr) || !backend.CanVerb(v.gvr, "delete") {
+	if isHelm(v.gvr) || !v.app.cluster.CanVerb(v.gvr, "delete") {
 		return
 	}
 	a, gvr, path, c := v.app, v.gvr, id, v.app.cluster
 	if !a.allowMutation("Delete") {
 		return
 	}
-	a.overlay = a.guard(newConfirm(a, "Delete", fmt.Sprintf("Delete %s %s?", titleFor(gvr), path), true, func(force bool) {
+	a.openOverlay(a.guard(newConfirm(a, "Delete", fmt.Sprintf("Delete %s %s?", titleFor(gvr), path), true, func(force bool) {
 		a.do("Delete "+path, func() error { return c.Delete(gvr, path, force) })
-	}), path)
+	}), path))
 }
 
-func (a *App) pickNamespace() {
+func (a *session) pickNamespace() {
 	if a.cluster == nil {
 		return
 	}
@@ -213,20 +214,31 @@ func (a *App) pickNamespace() {
 		a.setNamespace(s)
 	})
 	p.icon = icNamespace
-	a.overlay = p
+	a.openOverlay(p)
 }
 
-func (a *App) pickContext() {
-	p := newPicker(a, "Switch context", a.contexts, false, func(s string) {
-		a.connect(s)
+func (a *session) pickContext() {
+	// open clusters first
+	var items []string
+	for _, s := range a.sessions {
+		items = append(items, s.ctx+"  ·  open")
+	}
+	for _, c := range a.contexts {
+		if a.session(c) == nil {
+			items = append(items, c)
+		}
+	}
+	p := newPicker(a, "Open a cluster", items, false, func(s string) {
+		s, _, _ = strings.Cut(s, "  ·  ")
+		a.openCluster(s)
 	})
 	p.icon = icCluster
-	a.overlay = p
+	a.openOverlay(p)
 }
 
 // openPalette opens the k9s-like command prompt: resource aliases
 // (po, deploy, svc, crd names…), "ns <name>", "ctx <name>".
-func (a *App) openPalette(prefill string) {
+func (a *session) openPalette(prefill string) {
 	if a.cluster == nil {
 		return
 	}
@@ -249,6 +261,7 @@ func (a *App) openPalette(prefill string) {
 	for _, n := range a.contexts {
 		items = append(items, "ctx "+n)
 	}
+	items = append(items, "ctx close")
 	p := newPicker(a, "Command  (resource alias, ns <name>, ctx <name>)", items, true, a.runCommand)
 	p.exact = func(s string) bool {
 		f := strings.Fields(strings.TrimPrefix(s, ":"))
@@ -259,14 +272,14 @@ func (a *App) openPalette(prefill string) {
 		case "ns", "namespace", "ctx", "context", "q", "quit", "pf", "portforwards", "bm", "bookmarks", "bookmark", "theme", "settings", "prefs", "preferences", "tab", "notify", "notifications", "events", "ai", "assistant", "chat", "xray", "helm", "charts", "releases":
 			return true
 		}
-		_, ok := backend.LookupAlias(f[0])
+		_, ok := a.cluster.LookupAlias(f[0])
 		return ok
 	}
 	p.editor.SetText(prefill)
-	a.overlay = p
+	a.openOverlay(p)
 }
 
-func (a *App) runCommand(cmd string) {
+func (a *session) runCommand(cmd string) {
 	cmd = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(cmd), ":"))
 	if i := strings.Index(cmd, "  ·  "); i >= 0 {
 		a.openResource(cmd[i+len("  ·  "):])
@@ -289,10 +302,20 @@ func (a *App) runCommand(cmd string) {
 			a.pickContext()
 			return
 		}
-		a.connect(f[1])
+		if f[1] == "close" {
+			if a.ctx != "" {
+				a.confirmClose(a)
+			}
+			return
+		}
+		if !slices.Contains(a.contexts, f[1]) {
+			a.flash(fmt.Sprintf("unknown context %q", f[1]), true)
+			return
+		}
+		a.openCluster(f[1])
 		return
 	case "pf", "portforwards":
-		a.overlay = newPortForwardPanel(a)
+		a.openOverlay(newPortForwardPanel(a))
 		return
 	case "bm", "bookmarks":
 		a.pickBookmark()
@@ -312,7 +335,7 @@ func (a *App) runCommand(cmd string) {
 		}
 		return
 	case "settings", "prefs", "preferences":
-		a.overlay = newPrefsPanel(a)
+		a.openOverlay(newPrefsPanel(a))
 		return
 	case "tab":
 		a.newTab()
@@ -324,12 +347,12 @@ func (a *App) runCommand(cmd string) {
 		}
 		return
 	case "notify", "notifications", "events":
-		a.overlay = newNotifPanel(a)
+		a.openOverlay(newNotifPanel(a))
 		return
 	case "xray":
 		gvr := a.view.gvr
 		if len(f) > 1 {
-			if g, ok := backend.LookupAlias(f[1]); ok {
+			if g, ok := a.cluster.LookupAlias(f[1]); ok {
 				gvr = g
 			}
 		}
@@ -348,7 +371,7 @@ func (a *App) runCommand(cmd string) {
 		}
 		return
 	}
-	gvr, ok := backend.LookupAlias(f[0])
+	gvr, ok := a.cluster.LookupAlias(f[0])
 	if !ok {
 		a.flash(fmt.Sprintf("unknown command %q", f[0]), true)
 		return
@@ -370,7 +393,7 @@ func canForward(gvr string) bool {
 // stale reports (and tells the user) that the context changed since an
 // action on cluster c started: its continuation must not run on another
 // cluster or under another cluster's policy.
-func (a *App) stale(c *backend.Cluster) bool {
+func (a *session) stale(c *backend.Cluster) bool {
 	if a.cluster == c {
 		return false
 	}
@@ -399,7 +422,7 @@ func (v *ResourceView) portForward() {
 			for _, p := range ports {
 				items = append(items, fmt.Sprintf("%d:%d", p, p))
 			}
-			p := newPicker(a, "Port-forward "+path+"  (local:remote, local 0 = random)", items, true, func(s string) {
+			p := newPicker(a, "Port-forward "+path+" on "+a.ctx+"  (local:remote, local 0 = random)", items, true, func(s string) {
 				if a.stale(c) {
 					return
 				}
@@ -417,12 +440,16 @@ func (v *ResourceView) portForward() {
 					if a.stale(c) {
 						return
 					}
+					if err := a.portTaken(l); err != nil {
+						a.flash("port-forward failed: "+err.Error(), true)
+						return
+					}
 					a.flash("Port-forward "+path+"…", false)
 					go func() {
 						pf, err := c.PortForward(gvr, path, l, rr)
 						a.post(func() {
 							if err != nil {
-								a.flash("port-forward failed: "+err.Error(), true)
+								a.flash("port-forward failed: "+a.forwardError(l, err), true)
 								return
 							}
 							a.flash("Forwarding "+a.forwardTitle(forwardRef(c.Context, gvr, path, pf.Local, rr), pf.String()), false)
@@ -431,13 +458,13 @@ func (v *ResourceView) portForward() {
 				})
 			})
 			p.exact = func(s string) bool { return strings.Contains(s, ":") }
-			a.overlay = p
+			a.openOverlay(p)
 		})
 	}()
 }
 
 // pickForward lists active forwards; picking one stops it.
-func (a *App) pickForward() {
+func (a *session) pickForward() {
 	if a.cluster == nil {
 		return
 	}
@@ -454,10 +481,10 @@ func (a *App) pickForward() {
 		ids[item] = p.ID
 	}
 	c := a.cluster
-	a.overlay = newPicker(a, "Active port-forwards — select to stop", items, false, func(s string) {
+	a.openOverlay(newPicker(a, "Active port-forwards — select to stop", items, false, func(s string) {
 		c.StopPortForward(ids[s])
 		a.flash("Stopped "+s, false)
-	})
+	}))
 }
 
 func nodeCordoned(r backend.Row) bool {
@@ -505,7 +532,7 @@ func (v *ResourceView) drain() {
 				return err
 			})
 		})
-	a.overlay = a.guard(cf, node)
+	a.openOverlay(a.guard(cf, node))
 }
 
 func lastLine(s string) string {

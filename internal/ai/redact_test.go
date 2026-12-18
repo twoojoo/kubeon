@@ -3,6 +3,8 @@ package ai
 import (
 	"strings"
 	"testing"
+
+	"github.com/twoojoo/kubeon/internal/backend"
 )
 
 func TestRedactText(t *testing.T) {
@@ -90,9 +92,10 @@ metadata:
 }
 
 func TestCheckApplyManifest(t *testing.T) {
-	p := &Proposal{Action: "apply", Kind: "configmaps", GVR: "v1/configmaps", Name: "settings", Namespace: "demo"}
+	p := &Proposal{Action: "apply", Kind: "configmaps", GVR: "v1/configmaps", Name: "settings", Namespace: "demo", Namespaced: true}
+	tools := &Tools{Cluster: &backend.Cluster{}}
 	p.Manifest = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\ndata: {a: b}\n"
-	m, err := checkApplyManifest(p)
+	m, err := tools.checkApplyManifest(p)
 	if err != nil || !strings.Contains(m, "namespace: demo") {
 		t.Fatalf("fill namespace: %v\n%s", err, m)
 	}
@@ -102,7 +105,7 @@ func TestCheckApplyManifest(t *testing.T) {
 		"apiVersion: v1\nkind: ConfigMap\nmetadata: {name: settings}\ndata: {pw: <redacted>}\n",
 	} {
 		p.Manifest = bad
-		if _, err := checkApplyManifest(p); err == nil {
+		if _, err := tools.checkApplyManifest(p); err == nil {
 			t.Errorf("accepted:\n%s", bad)
 		}
 	}

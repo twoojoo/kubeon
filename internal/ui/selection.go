@@ -64,7 +64,7 @@ func (v *ResourceView) targets() []string {
 }
 
 // bulk runs fn on every id, reporting one summary.
-func (a *App) bulk(verb string, ids []string, fn func(id string) error) {
+func (a *session) bulk(verb string, ids []string, fn func(id string) error) {
 	desc := fmt.Sprintf("%s %d resources", verb, len(ids))
 	if len(ids) == 1 {
 		desc = verb + " " + ids[0]
@@ -85,7 +85,7 @@ func (a *App) bulk(verb string, ids []string, fn func(id string) error) {
 
 // confirmBulk confirms an action on several resources; protected contexts
 // require typing the context name.
-func (a *App) confirmBulk(verb string, ids []string, danger bool, fn func(id string, force bool) error) {
+func (a *session) confirmBulk(verb string, ids []string, danger bool, fn func(id string, force bool) error) {
 	if !a.allowMutation(verb) || len(ids) == 0 {
 		return
 	}
@@ -100,7 +100,7 @@ func (a *App) confirmBulk(verb string, ids []string, danger bool, fn func(id str
 	if a.protected() {
 		c.typeName, c.prodCtx, c.danger = a.cluster.Context, a.cluster.Context, true
 	}
-	a.overlay = c
+	a.openOverlay(c)
 }
 
 func (v *ResourceView) bulkDelete() {
@@ -116,7 +116,7 @@ func (v *ResourceView) bulkDelete() {
 		v.app.confirmBulk("Uninstall", ids, true, func(id string, _ bool) error { return c.HelmUninstall(id) })
 		return
 	}
-	if !backend.CanVerb(gvr, "delete") {
+	if !c.CanVerb(gvr, "delete") {
 		return
 	}
 	v.app.confirmBulk("Delete", ids, true, func(id string, force bool) error { return c.Delete(gvr, id, force) })
@@ -159,7 +159,7 @@ type menuItem struct {
 
 // ContextMenu is a small popup anchored at the pointer.
 type ContextMenu struct {
-	app   *App
+	app   *session
 	at    image.Point
 	title string
 	items []*menuItem
@@ -300,8 +300,8 @@ func (v *ResourceView) openContextMenu(at image.Point) {
 		if v.gvr == backend.HelmGVR {
 			delLabel = "Uninstall all"
 		}
-		add(rw && (v.gvr == backend.HelmGVR || (!isHelm(v.gvr) && backend.CanVerb(v.gvr, "delete"))), icDelete, delLabel, "ctrl+d", true, v.bulkDelete)
-		a.overlay = &ContextMenu{app: a, at: at, title: title, items: items, sel: -1}
+		add(rw && (v.gvr == backend.HelmGVR || (!isHelm(v.gvr) && a.cluster.CanVerb(v.gvr, "delete"))), icDelete, delLabel, "ctrl+d", true, v.bulkDelete)
+		a.openOverlay(&ContextMenu{app: a, at: at, title: title, items: items, sel: -1})
 		return
 	}
 
@@ -356,11 +356,11 @@ func (v *ResourceView) openContextMenu(at image.Point) {
 	if v.gvr == backend.HelmGVR {
 		delLabel = "Uninstall"
 	}
-	add(rw && (v.gvr == backend.HelmGVR || (!helm && backend.CanVerb(v.gvr, "delete"))), icDelete, delLabel, "ctrl+d", true, v.confirmDelete)
+	add(rw && (v.gvr == backend.HelmGVR || (!helm && a.cluster.CanVerb(v.gvr, "delete"))), icDelete, delLabel, "ctrl+d", true, v.confirmDelete)
 	if n := len(items); n > 0 && items[n-1].sep {
 		items = items[:n-1]
 	}
-	a.overlay = &ContextMenu{app: a, at: at, title: shortName(r.ID), items: items, sel: -1}
+	a.openOverlay(&ContextMenu{app: a, at: at, title: shortName(r.ID), items: items, sel: -1})
 }
 
 // copyLater copies text on the next frame (needs a gtx).
@@ -370,7 +370,7 @@ func (a *App) copyLater(s string) {
 }
 
 // askAbout opens the assistant with the resource attached.
-func (a *App) askAbout(gvr, path string) {
+func (a *session) askAbout(gvr, path string) {
 	a.ai.open = true
 	a.ai.attach = true
 	a.ai.send(fmt.Sprintf("Explain %s %s and check it for problems.", strings.ToLower(singular(titleFor(gvr))), path))
@@ -432,7 +432,7 @@ func (v *ResourceView) layoutBulkBar(gtx C) D {
 	if v.gvr == backend.HelmGVR {
 		delTxt = "Uninstall"
 	}
-	add(rw && (v.gvr == backend.HelmGVR || (!isHelm(v.gvr) && backend.CanVerb(v.gvr, "delete"))), &b.del, icDelete, delTxt, true)
+	add(rw && (v.gvr == backend.HelmGVR || (!isHelm(v.gvr) && a.cluster.CanVerb(v.gvr, "delete"))), &b.del, icDelete, delTxt, true)
 	return bg(gtx, withAlpha(pal.Accent, 0x22), func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Inset{Left: 16, Right: 10, Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {

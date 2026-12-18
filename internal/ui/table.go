@@ -30,13 +30,14 @@ const (
 // ResourceView is the main resource table: a virtualized list over the
 // latest backend snapshot. Only visible rows are laid out each frame.
 type ResourceView struct {
-	app   *App
-	gvr   string
-	ns    string
-	path  string
-	title string
-	watch *backend.TableWatch
-	snap  *backend.Snapshot
+	app    *session
+	gvr    string
+	ns     string
+	path   string
+	title  string
+	watch  *backend.TableWatch
+	paused bool // watch stopped by pause
+	snap   *backend.Snapshot
 
 	list    widget.List
 	sel     int
@@ -64,7 +65,7 @@ type ResourceView struct {
 	clearBtn, pfBtn, nsBtn, logsBtn, shellBtn, yamlBtn, descBtn, delBtn, scaleBtn, restartBtn widget.Clickable
 }
 
-func newResourceView(a *App) *ResourceView {
+func newResourceView(a *session) *ResourceView {
 	v := ResourceView{app: a, sel: -1, hover: -1}
 	v.list.Axis = layout.Vertical
 	v.filter.SingleLine = true
@@ -86,9 +87,14 @@ func (v *ResourceView) openPath(gvr, ns, path string) {
 	v.snap, v.sel, v.selID = nil, -1, ""
 	v.widths = nil
 	v.list.Position = layout.Position{}
-	c := v.app.cluster
+	v.startWatch()
+}
+
+// startWatch watches the view's resource, with its filter and columns.
+func (v *ResourceView) startWatch() {
+	v.paused = false
 	var tw *backend.TableWatch
-	tw = c.WatchPath(gvr, ns, path, func(s *backend.Snapshot) {
+	tw = v.app.cluster.WatchPath(v.gvr, v.ns, v.path, func(s *backend.Snapshot) {
 		v.app.post(func() {
 			if v.watch == tw { // drop snapshots queued by a closed watch
 				v.onSnapshot(s)
@@ -102,7 +108,32 @@ func (v *ResourceView) openPath(gvr, ns, path string) {
 	tw.SetWide(v.wide)
 }
 
+// pause stops the watch but keeps what is shown (the cluster left the screen).
+func (v *ResourceView) pause() {
+	if v.watch != nil {
+		v.watch.Close()
+		v.watch, v.paused = nil, true
+	}
+}
+
+// resume restarts a paused watch; the last rows stay until it has new ones.
+func (v *ResourceView) resume() {
+	if !v.paused {
+		return
+	}
+	old := v.snap
+	v.startWatch()
+	v.widthOf.seq = 0 // snapshot numbers start over
+	if old != nil && old.SortCol != "" {
+		v.watch.SetSort(old.SortCol)
+		if !old.SortAsc {
+			v.watch.SetSort(old.SortCol)
+		}
+	}
+}
+
 func (v *ResourceView) close() {
+	v.paused = false
 	if v.watch != nil {
 		v.watch.Close()
 		v.watch = nil
@@ -128,6 +159,9 @@ func (v *ResourceView) selectID(id string) bool {
 func (v *ResourceView) onSnapshot(s *backend.Snapshot) {
 	if v.watch == nil {
 		return
+	}
+	if s.Loading && v.snap != nil && len(v.snap.Rows) > 0 {
+		return // a resumed watch: keep the rows until it has loaded
 	}
 	v.snap = s
 	// keep selection on the same object across updates
@@ -331,7 +365,7 @@ func (v *ResourceView) layoutToolbar(gtx C) D {
 						}),
 						layout.Flexed(1, layout.Spacer{}.Layout),
 						layout.Rigid(func(gtx C) D {
-							if !backend.IsNamespaced(v.gvr) {
+							if !v.app.cluster.IsNamespaced(v.gvr) {
 								return D{}
 							}
 							return v.nsBtn.Layout(gtx, func(gtx C) D {
@@ -436,7 +470,7 @@ func (v *ResourceView) layoutActions(gtx C) D {
 	if v.gvr == backend.HelmGVR {
 		delTxt = "Uninstall"
 	}
-	add(&v.delBtn, icDelete, delTxt, rw && (v.gvr == backend.HelmGVR || (!helm && backend.CanVerb(v.gvr, "delete"))), true)
+	add(&v.delBtn, icDelete, delTxt, rw && (v.gvr == backend.HelmGVR || (!helm && v.app.cluster.CanVerb(v.gvr, "delete"))), true)
 	return bg(gtx, pal.Header, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Inset{Left: 16, Right: 10, Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {

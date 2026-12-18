@@ -23,6 +23,7 @@ engine. No Electron, no web stack, no account: one small binary for Linux, Windo
 | Area | What |
 |---|---|
 | Navigation | Lens-like sidebar (Workloads, Config, Network, Storage, Access Control, CRDs by group), context & namespace pickers |
+| Multi-cluster | Several clusters open at once in a bar on the left edge (click, Ctrl+1…9, `ctx <name>`, `+`): each keeps its own tabs, namespace, dock and assistant chat. Clusters off screen stay connected — shells, logs, tunnels and health notifications keep running, only their tables pause. Open clusters are restored on the next start, pinned tunnels included (`--context` opens just that one); right-click an icon to reconnect or close it |
 | Tables | k9s renderers/colorers, live informer updates, virtualized rows (2k rows ≈ 3 ms/frame), click-to-sort, k9s filters (regex, `-f` fuzzy, `!` inverse, `-l` labels), wide mode |
 | Details | Describe + YAML drawer, in-place edit & apply |
 | Dock | Log streaming (multi-container, follow, search, wrap, timestamps), pod shell (exec + VT emulator) |
@@ -36,7 +37,7 @@ engine. No Electron, no web stack, no account: one small binary for Linux, Windo
 | Selection | Ctrl+click, Shift+click, `space`, Ctrl+A; bulk delete/restart/cordon with one confirmation; right-click context menu with every action for the row (or the selection) |
 | Workspace | Tabs (Ctrl+T / Ctrl+W / Ctrl+Tab), bookmarks of resource+namespace+filter (`m`, sidebar section, `:bm`), port-forward manager (`:pf`, or click the tunnel counter in the status bar): name tunnels, pin them to re-open on connect (they follow the resource, so a deployment survives pod restarts; a tunnel opened on a pod is pinned on its workload, a service or only that pod), open tunnels reconnect on the same local port when their pod is replaced, open in browser |
 | Appearance | Dark and light themes (title bar toggle, `:theme`), preferences panel (Ctrl+, or gear) |
-| Notifications | Health watcher (CrashLoop/ImagePull/OOM, node NotReady, deployment degraded/rollout complete) → desktop notifications (D-Bus on Linux, Notification Center on macOS, toasts on Windows) + in-app bell |
+| Notifications | Health watcher (CrashLoop/ImagePull/OOM, node NotReady, deployment degraded/rollout complete) → desktop notifications (D-Bus on Linux, Notification Center on macOS, toasts on Windows) + in-app bell, for every open cluster; clicking an event opens the resource on its cluster |
 | Overview | Nodes, pods by status, deployments health, CPU/memory requests (+usage with metrics-server), warning events |
 | Keyboard | k9s style: `:` / Ctrl+K command palette (`po`, `deploy`, `ns demo`, `ctx …`, `pf`), `/` filter, `j/k`, `enter`, `l` logs, `p` previous logs, `s` shell, `d` describe, `y` yaml, `e` edit, `shift+f` port-forward, `r` restart (drain on nodes), `c`/`u` cordon/uncordon, `x` xray (decode on secrets), `v` helm values, `a` assistant, `b`/`esc` back, `ctrl+d` delete, `w` wide, `n` namespace, `0` all namespaces; palette: `xray deploy`, `helm`, `notify` |
 
@@ -242,6 +243,7 @@ to `.dev/cache`. Real clusters configured on the machine are never touched.
 
 ```sh
 make dev-up           # kind cluster "kubeon-dev" → .dev/kubeconfig (+ fixtures; STRESS=1 adds 2000 configmaps)
+make dev-up-b         # optional second cluster "kubeon-dev-b" (multi-cluster tests are skipped without it)
 make run              # dev build against the kind cluster
 make test             # unit tests
 make test-int         # backend integration + headless UI tests; screenshots in .dev/shots/

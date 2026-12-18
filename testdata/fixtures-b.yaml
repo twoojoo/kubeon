@@ -1,0 +1,43 @@
+# Second dev cluster (kind-kubeon-dev-b): same names as the first one with
+# other values, plus a CRD that exists only here.
+apiVersion: v1
+kind: Namespace
+metadata: {name: demo}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: only-b}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: demo}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: busybox:1.36
+          ports: [{containerPort: 8080}]
+          command: ["sh", "-c", "mkdir -p /www && echo cluster-b > /www/index.html && httpd -p 8080 -h /www && while true; do echo b tick; sleep 2; done"]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: settings, namespace: demo}
+data: {mode: cluster-b}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: gadgets.only-b.kubeon.dev}
+spec:
+  group: only-b.kubeon.dev
+  names: {plural: gadgets, singular: gadget, kind: Gadget}
+  scope: Cluster
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}

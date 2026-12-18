@@ -45,8 +45,8 @@ func TestTitleBarNamespace(t *testing.T) {
 	h := newHarness(t, Options{Namespace: "demo", Resource: "po"})
 	a := h.a
 	h.waitFor("pods", func() bool { return a.view.snap != nil && len(a.view.snap.Rows) > 0 })
-	// namespace selector sits right after the 240dp sidebar divider
-	h.click(290, 20)
+	// namespace selector sits right after the cluster bar (52dp) and the sidebar (240dp)
+	h.click(342, 20)
 	h.waitFor("ns picker", func() bool { p, ok := a.overlay.(*Picker); return ok && p.title == "Namespace" })
 	h.shot("35-titlebar-ns-picker")
 }

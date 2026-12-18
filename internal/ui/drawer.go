@@ -28,7 +28,7 @@ var tabNames = [tabCount]string{"Describe", "YAML", "Data", "Values", "Overview"
 // Drawer is the right-hand details panel: describe, YAML (editable),
 // decoded secret data, helm values.
 type Drawer struct {
-	app       *App
+	app       *session
 	open      bool
 	gvr, path string
 	tab       int
@@ -49,7 +49,6 @@ type Drawer struct {
 	valLine  int
 	valWarn  string
 	values   widget.Editor
-	drafts   map[string]string // unsaved YAML edits by context|gvr|path
 
 	secret     []backend.SecretEntry
 	revealed   map[string]bool
@@ -64,8 +63,8 @@ type Drawer struct {
 	revealBtn, envBtn, dlBtn, allValBtn   widget.Clickable
 }
 
-func newDrawer(a *App) *Drawer {
-	d := Drawer{app: a, revealed: map[string]bool{}, drafts: map[string]string{}, keyCopy: map[string]*widget.Clickable{}, keyEye: map[string]*widget.Clickable{}}
+func newDrawer(a *session) *Drawer {
+	d := Drawer{app: a, revealed: map[string]bool{}, keyCopy: map[string]*widget.Clickable{}, keyEye: map[string]*widget.Clickable{}}
 	d.detV = newDetailsView(a)
 	d.yamlV, d.valV = newYAMLView(a), newYAMLView(a)
 	d.describe.ReadOnly = true
@@ -152,7 +151,7 @@ func (d *Drawer) stashDraft() {
 		return
 	}
 	if k := d.draftKey(); k != "" {
-		d.drafts[k] = d.yaml.Text()
+		d.app.drafts[k] = d.yaml.Text()
 		d.app.flash("Unsaved edits to "+d.path+" kept: reopen it to continue", false)
 	}
 }
@@ -223,7 +222,7 @@ func (d *Drawer) load() {
 			d.valV.set(vals)
 			d.original = y
 			d.secret = sec
-			if draft, ok := d.drafts[d.draftKey()]; ok && yerr == nil {
+			if draft, ok := d.app.drafts[d.draftKey()]; ok && yerr == nil {
 				d.yaml.SetText(draft)
 				d.setEditing(true)
 				d.dirty = draft != y
@@ -247,7 +246,7 @@ func (d *Drawer) saveReviewed(gvr, path, manifest string) func() {
 				return err
 			}
 			a.post(func() {
-				delete(d.drafts, key)
+				delete(d.app.drafts, key)
 				if d.gvr == gvr && d.path == path {
 					d.setEditing(false)
 					d.load()
@@ -305,13 +304,13 @@ func (d *Drawer) Layout(gtx C) D {
 	}
 	if d.revertBtn.Clicked(gtx) {
 		d.yaml.SetText(d.original)
-		delete(d.drafts, d.draftKey())
+		delete(d.app.drafts, d.draftKey())
 		d.dirty = false
 		d.setEditing(false)
 	}
 	if d.saveBtn.Clicked(gtx) && d.dirty && d.valMsg == "" && d.app.allowMutation("Apply") {
 		after := d.yaml.Text()
-		d.app.overlay = newDiffReview(d.app, "Review changes", d.path, d.gvr, d.original, after, d.saveReviewed(d.gvr, d.path, after))
+		d.app.openOverlay(newDiffReview(d.app, "Review changes", d.path, d.gvr, d.original, after, d.saveReviewed(d.gvr, d.path, after)))
 		gtx.Execute(key.FocusCmd{}) // keystrokes must not keep editing under the review
 	}
 	if d.revealBtn.Clicked(gtx) {

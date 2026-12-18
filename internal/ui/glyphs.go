@@ -3,6 +3,7 @@ package ui
 import (
 	"gioui.org/io/pointer"
 	"image"
+	"slices"
 	"strings"
 
 	"gioui.org/layout"
@@ -347,6 +348,11 @@ func pill(gtx C, th *material.Theme, txt string, c colorNRGBA) D {
 
 // avatar draws a Lens-style colored square with the cluster initials.
 func avatar(gtx C, th *material.Theme, name string, size unit.Dp) D {
+	return avatarText(gtx, th, name, initials(name), size)
+}
+
+// avatarText is avatar with its own letters; the color follows name.
+func avatarText(gtx C, th *material.Theme, name, ini string, size unit.Dp) D {
 	s := gtx.Dp(size)
 	h := 0
 	for _, r := range name {
@@ -357,7 +363,6 @@ func avatar(gtx C, th *material.Theme, name string, size unit.Dp) D {
 	}
 	cols := []uint32{0x3d90ce, 0x8e5bd6, 0x2f9e72, 0xd2793a, 0xc94f6d, 0x3aa6b9}
 	fillRRect(gtx, rgb(cols[h%len(cols)]), image.Rect(0, 0, s, s), gtx.Dp(6))
-	ini := initials(name)
 	g := gtx
 	g.Constraints = layout.Exact(image.Pt(s, s))
 	layout.Center.Layout(g, func(gtx C) D {
@@ -366,8 +371,30 @@ func avatar(gtx C, th *material.Theme, name string, size unit.Dp) D {
 	return D{Size: image.Pt(s, s)}
 }
 
+func nameParts(name string) []string {
+	return strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' || r == '.' || r == '@' || r == ':' || r == '/' })
+}
+
+// distinctInitials are the initials of what sets name apart from its
+// siblings: the words all of them share (arn, aws, kind…) are left out.
+func distinctInitials(name string, siblings []string) string {
+	var own []string
+	for _, p := range nameParts(name) {
+		for _, s := range siblings {
+			if !slices.Contains(nameParts(s), p) {
+				own = append(own, p)
+				break
+			}
+		}
+	}
+	if len(own) == 0 {
+		return initials(name)
+	}
+	return initials(strings.Join(own, "-"))
+}
+
 func initials(name string) string {
-	parts := strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' || r == '.' || r == '@' || r == ':' || r == '/' })
+	parts := nameParts(name)
 	var b []rune
 	for _, p := range parts {
 		if p == "" {

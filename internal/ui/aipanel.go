@@ -62,7 +62,7 @@ func (it *chatItem) md2() []mdBlock {
 
 // AIPanel is the right-hand cluster assistant.
 type AIPanel struct {
-	app   *App
+	app   *session
 	open  bool
 	cfg   *ai.Config
 	agent *ai.Agent
@@ -89,8 +89,8 @@ var suggestions = [4]string{
 	"Which workloads have no resource limits?",
 }
 
-func newAIPanel(a *App) *AIPanel {
-	p := AIPanel{app: a, cfg: ai.LoadConfig(), attach: true}
+func newAIPanel(a *session) *AIPanel {
+	p := AIPanel{app: a, cfg: a.aiCfg, attach: true}
 	p.list.Axis = layout.Vertical
 	p.list.ScrollToEnd = true
 	p.input.Submit = true
@@ -140,7 +140,7 @@ func (p *AIPanel) contextInfo() ai.ContextInfo {
 }
 
 func (p *AIPanel) add(it *chatItem) *chatItem {
-	it.md.app, it.md.id = p.app, fmt.Sprintf("ai/%p/md", it)
+	it.md.app, it.md.id = p.app.App, fmt.Sprintf("ai/%p/md", it)
 	it.dirty = true
 	p.items = append(p.items, it)
 	return it
@@ -307,7 +307,7 @@ func (p *AIPanel) Layout(gtx C) D {
 		p.reset()
 	}
 	if p.setBtn.Clicked(gtx) {
-		a.overlay = newAISettings(a, p)
+		a.openOverlay(newAISettings(a, p))
 	}
 	if p.stopBtn.Clicked(gtx) {
 		p.stop()
@@ -550,7 +550,7 @@ func (p *AIPanel) layoutProposal(gtx C, it *chatItem) D {
 	pr := it.prop
 	if it.approve.Clicked(gtx) && it.state == propPending && a.allowMutation("Approve") {
 		danger := pr.Action == "delete" || pr.Action == "apply" || pr.Action == "cordon"
-		a.overlay = a.guard(newConfirm(a, "Approve", proposalTitle(pr)+"?", danger, func(bool) { p.execute(it) }), pr.Path())
+		a.openOverlay(a.guard(newConfirm(a, "Approve", proposalTitle(pr)+"?", danger, func(bool) { p.execute(it) }), pr.Path()))
 	}
 	if it.diffBtn.Clicked(gtx) && it.state == propPending && pr.Action == "apply" && a.allowMutation("Apply") {
 		c := a.cluster
@@ -560,7 +560,7 @@ func (p *AIPanel) layoutProposal(gtx C, it *chatItem) D {
 				live = "" // new object: everything is an addition
 			}
 			a.post(func() {
-				a.overlay = newDiffReview(a, "Review proposed manifest", pr.Path(), pr.GVR, live, pr.Manifest, func() { p.execute(it) })
+				a.openOverlay(newDiffReview(a, "Review proposed manifest", pr.Path(), pr.GVR, live, pr.Manifest, func() { p.execute(it) }))
 			})
 		}()
 	}
@@ -708,7 +708,7 @@ func (p *AIPanel) layoutInput(gtx C) D {
 
 // AISettings edits provider, model, endpoint and key.
 type AISettings struct {
-	app      *App
+	app      *session
 	panel    *AIPanel
 	done     bool
 	sel      string
@@ -727,7 +727,7 @@ type AISettings struct {
 	loadBtn, saveBtn, cancelBtn, ctxBtn widget.Clickable
 }
 
-func newAISettings(a *App, p *AIPanel) *AISettings {
+func newAISettings(a *session, p *AIPanel) *AISettings {
 	s := AISettings{app: a, panel: p, sel: p.cfg.Provider, provBtns: map[string]*widget.Clickable{}, ctxOn: true}
 	s.model.SingleLine, s.baseURL.SingleLine, s.apiKey.SingleLine = true, true, true
 	s.apiKey.Mask = '•'

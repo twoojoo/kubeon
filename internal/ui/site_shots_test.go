@@ -5,6 +5,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -190,4 +191,18 @@ func TestUISiteScreenshots(t *testing.T) {
 	h.waitFor("overview", func() bool { return a.ovw.data != nil && len(a.ovw.data.Warnings) > 0 })
 	h.settle(500 * time.Millisecond)
 	h.shot("overview")
+
+	// two clusters open (needs make dev-up-b)
+	if !slices.Contains(a.contexts, ctxB) {
+		t.Log("no second cluster: multicluster.png not renewed")
+		return
+	}
+	a.openCluster(ctxB)
+	b := a.App.cur
+	h.connected(b)
+	b.ns = "demo"
+	b.openResource("v1/pods")
+	h.waitFor("pods of B", func() bool { return b.view.snap != nil && len(b.view.snap.Rows) > 0 })
+	h.settle(300 * time.Millisecond)
+	h.shot("multicluster")
 }

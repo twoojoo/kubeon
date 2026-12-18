@@ -117,7 +117,7 @@ func (c *Cluster) Watch(gvr, ns string, onSnap func(*Snapshot)) *TableWatch {
 // history of "ns/release").
 func (c *Cluster) WatchPath(gvr, ns, path string, onSnap func(*Snapshot)) *TableWatch {
 	g := client.NewGVR(gvr)
-	if !IsNamespaced(gvr) {
+	if !c.IsNamespaced(gvr) {
 		ns = client.ClusterScope
 	} else if ns == "" {
 		ns = client.BlankNamespace

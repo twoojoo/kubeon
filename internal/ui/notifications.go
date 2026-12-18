@@ -23,7 +23,7 @@ const maxEvents = 300
 
 // startHealth watches cluster health and turns transitions into in-app
 // events and desktop notifications.
-func (a *App) startHealth(c *backend.Cluster) {
+func (a *session) startHealth(c *backend.Cluster) {
 	if a.healthCancel != nil {
 		a.healthCancel()
 	}
@@ -39,8 +39,25 @@ func (a *App) startHealth(c *backend.Cluster) {
 	})
 }
 
-func (a *App) onHealth(ev []backend.HealthEvent) {
-	a.events = append(a.events, ev...)
+// clusterEvent is a health event and the cluster it happened on.
+type clusterEvent struct {
+	backend.HealthEvent
+	s *session
+}
+
+// totalUnread counts the unread events of every open cluster.
+func (a *App) totalUnread() int {
+	n := 0
+	for _, s := range a.sessions {
+		n += s.unread
+	}
+	return n
+}
+
+func (a *session) onHealth(ev []backend.HealthEvent) {
+	for _, e := range ev {
+		a.events = append(a.events, clusterEvent{e, a})
+	}
 	if n := len(a.events) - maxEvents; n > 0 {
 		a.events = append(a.events[:0:0], a.events[n:]...)
 	}
@@ -65,7 +82,7 @@ func (a *App) onHealth(ev []backend.HealthEvent) {
 			body = b.String()
 		}
 		n := a.notifier
-		go func() { _ = n.Send(AppName+" · "+summary, body, urg) }()
+		go func() { _ = n.Send(AppName+" · "+a.ctx+" · "+summary, body, urg) }()
 	}
 	last := ev[len(ev)-1]
 	a.flash(last.Title+" — "+last.Body, last.Severity == backend.SevErr)
@@ -93,21 +110,36 @@ func sevStyle(s backend.Severity) (*widget.Icon, colorNRGBA) {
 
 // NotifPanel lists recent health events; clicking one navigates to it.
 type NotifPanel struct {
-	app               *App
+	app               *session
 	done              bool
 	list              widget.List
 	tag               int
 	toggleBtn, clrBtn widget.Clickable
 }
 
-func newNotifPanel(a *App) *NotifPanel {
+func newNotifPanel(a *session) *NotifPanel {
 	p := NotifPanel{app: a}
 	p.list.Axis = layout.Vertical
-	a.unread = 0
+	for _, s := range a.sessions {
+		s.unread = 0
+	}
 	return &p
 }
 
 func (p *NotifPanel) Done() bool { return p.done }
+
+// open shows the object of an event, on its own cluster; false when that
+// cluster is no longer open.
+func (p *NotifPanel) open(e clusterEvent) bool {
+	if e.s.closed || e.s.cluster == nil {
+		p.app.flash(e.s.ctx+" is not connected", true)
+		return false
+	}
+	p.done = true
+	p.app.switchTo(e.s)
+	e.s.goTo(e.GVR, e.Path)
+	return true
+}
 
 func (p *NotifPanel) Layout(gtx C) D {
 	a := p.app
@@ -162,9 +194,9 @@ func (p *NotifPanel) Layout(gtx C) D {
 							i := p.list.Position.First + (int(pe.Position.Y)+p.list.Position.Offset)/rh
 							if i >= 0 && i < n {
 								e := a.events[n-1-i]
-								p.done = true
-								gtx.Execute(key.FocusCmd{})
-								a.goTo(e.GVR, e.Path)
+								if p.open(e) {
+									gtx.Execute(key.FocusCmd{})
+								}
 							}
 						}
 					}
@@ -185,7 +217,7 @@ func (p *NotifPanel) Layout(gtx C) D {
 								layout.Flexed(1, func(gtx C) D {
 									return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 										layout.Rigid(func(gtx C) D { return lbl(gtx, th, fontSans, 13, pal.TextBright, e.Title) }),
-										layout.Rigid(func(gtx C) D { return lbl(gtx, th, fontSans, 12, pal.TextDim, e.Body) }),
+										layout.Rigid(func(gtx C) D { return lbl(gtx, th, fontSans, 12, pal.TextDim, e.s.ctx+"  ·  "+e.Body) }),
 									)
 								}),
 								layout.Rigid(func(gtx C) D {
@@ -203,11 +235,11 @@ func (p *NotifPanel) Layout(gtx C) D {
 }
 
 // goTo opens the table of gvr with path selected.
-func (a *App) goTo(gvr, path string) {
+func (a *session) goTo(gvr, path string) {
 	if gvr == "" {
 		return
 	}
-	if backend.IsNamespaced(gvr) {
+	if a.cluster.IsNamespaced(gvr) {
 		if i := strings.IndexByte(path, '/'); i > 0 {
 			a.ns = path[:i]
 		}
