@@ -30,7 +30,7 @@ var features = []Feature{
 		Highlights: []string{
 			"Instant switching: the caches of every open cluster stay warm.",
 			"An action belongs to the cluster it was started on, even if you switch while it runs.",
-			"Protected and read-only policies apply per context; protected clusters have a red outline in the bar.",
+			"Protected and read-only policies apply per context; protected clusters carry a red PROD label in the bar.",
 			"One notification list for all open clusters; a click opens the resource on its cluster.",
 			"Open clusters are restored on the next start, pinned tunnels included.",
 			"Closing a cluster with open shells or tunnels asks first.",

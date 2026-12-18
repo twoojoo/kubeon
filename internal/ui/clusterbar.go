@@ -55,7 +55,9 @@ func (a *App) layoutClusterBar(gtx C) D {
 	}
 	open := a.sessions // closing one while drawing must not shift the others
 	return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
-		return material.List(a.th, &b.list).Layout(gtx, len(open)+1, func(gtx C, i int) D {
+		l := material.List(a.th, &b.list)
+		l.AnchorStrategy = material.Overlay // a reserved scrollbar column would cut the icons
+		return l.Layout(gtx, len(open)+1, func(gtx C, i int) D {
 			gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 			if i == len(open) {
 				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
@@ -88,22 +90,24 @@ func (a *App) layoutBarItem(gtx C, s *session, i int) D {
 		}
 		a.hint("bar/"+s.ctx, tip)
 	}
-	sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(48))
+	protected := a.prefs.Protected(s.ctx)
+	tile := gtx.Dp(48)
+	sz := image.Pt(gtx.Constraints.Max.X, tile)
+	if protected {
+		sz.Y += gtx.Dp(14) // room for the PROD label
+	}
 	gtx.Constraints = layout.Exact(sz)
 	defer clip.Rect{Max: sz}.Push(gtx.Ops).Pop()
 	dims := s.bar.click.Layout(gtx, func(gtx C) D {
 		const av = 34
-		p := image.Pt((sz.X-gtx.Dp(av))/2, (sz.Y-gtx.Dp(av))/2)
+		p := image.Pt((sz.X-gtx.Dp(av))/2, (tile-gtx.Dp(av))/2)
 		box := image.Rectangle{Min: p, Max: p.Add(image.Pt(gtx.Dp(av), gtx.Dp(av)))}
 		switch {
 		case s == a.cur:
+			fillRRect(gtx, withAlpha(pal.Accent, 0x50), image.Rect(gtx.Dp(4), gtx.Dp(2), sz.X-gtx.Dp(4), sz.Y-gtx.Dp(2)), gtx.Dp(8))
 			fillRRect(gtx, pal.Accent, image.Rect(0, gtx.Dp(8), gtx.Dp(3), sz.Y-gtx.Dp(8)), gtx.Dp(1))
 		case s.bar.click.Hovered():
 			fillRRect(gtx, pal.TextDim, image.Rect(0, gtx.Dp(16), gtx.Dp(3), sz.Y-gtx.Dp(16)), gtx.Dp(1))
-		}
-		if a.prefs.Protected(s.ctx) {
-			fillRRect(gtx, pal.Err, box.Inset(-gtx.Dp(3)), gtx.Dp(9))
-			fillRRect(gtx, pal.Header, box.Inset(-gtx.Dp(1)), gtx.Dp(7))
 		}
 		at := func(p image.Point, w layout.Widget) {
 			st := op.Offset(p).Push(gtx.Ops)
@@ -116,6 +120,18 @@ func (a *App) layoutBarItem(gtx C, s *session, i int) D {
 		r := gtx.Dp(12)
 		fillRRect(gtx, pal.Header, image.Rect(box.Max.X-r+gtx.Dp(3), box.Max.Y-r+gtx.Dp(3), box.Max.X+gtx.Dp(3), box.Max.Y+gtx.Dp(3)), r/2)
 		at(image.Pt(box.Max.X-gtx.Dp(7), box.Max.Y-gtx.Dp(7)), func(gtx C) D { return dot(gtx, stateC, 8) })
+		if protected { // a label, not an outline: that reads as "selected"
+			m := op.Record(gtx.Ops)
+			g := gtx
+			g.Constraints = layout.Constraints{Max: sz}
+			d := rbg(g, pal.Err, 4, func(gtx C) D {
+				return insetHV(4, 0).Layout(gtx, func(gtx C) D { return lbl(gtx, a.th, fontSans, 9, pal.OnAccent, "PROD") })
+			})
+			c := m.Stop()
+			st := op.Offset(image.Pt((sz.X-d.Size.X)/2, box.Max.Y+gtx.Dp(5))).Push(gtx.Ops)
+			c.Add(gtx.Ops)
+			st.Pop()
+		}
 		if s.unread > 0 {
 			n := itoa(s.unread)
 			if s.unread > 99 {
