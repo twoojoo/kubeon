@@ -290,6 +290,15 @@ func TestUIActionsStayOnTheirCluster(t *testing.T) {
 	if !a.protected() || !a.readOnly() || b.protected() || b.readOnly() {
 		t.Error("policy of A applied to B")
 	}
+	for _, s := range []*session{a, b} { // PROD on A, whichever is on screen
+		app.switchTo(s)
+		h.settle(100 * time.Millisecond)
+		h.shot("97-prod-label-" + s.ctx)
+	}
+	app.toggleTheme()
+	h.settle(100 * time.Millisecond)
+	h.shot("97-prod-label-light")
+	app.toggleTheme()
 	app.prefs.SetPolicy(ctxA, false, false)
 
 	// one list of notifications; a click goes to the event's cluster
