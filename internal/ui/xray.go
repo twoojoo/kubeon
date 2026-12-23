@@ -66,6 +66,8 @@ type XRayView struct {
 	// graph state
 	boxes    []xbox
 	pan      f32.Point
+	scale    float32     // px per dp and size of the last frame
+	viewSize image.Point // (zero until the graph was drawn)
 	dragging bool
 	dragFrom f32.Point
 	graphTag int
@@ -209,10 +211,49 @@ func (x *XRayView) selectRow(i int) {
 		return
 	}
 	x.sel, x.selKey = i, x.rows[i].key
+	x.ensureVisible()
 	n := x.rows[i].n
 	if x.app.drawer.open && isResource(n) {
 		x.app.drawer.follow(n.GVR, n.ID)
 	}
+}
+
+// ensureVisible scrolls the tree, or pans the graph, to the selected node.
+func (x *XRayView) ensureVisible() {
+	p := &x.list.Position
+	switch {
+	case x.sel < p.First || x.sel == p.First && p.Offset > 0:
+		p.First, p.Offset, p.BeforeEnd = x.sel, 0, true
+	case p.Count > 0 && x.sel >= p.First+p.Count-1:
+		p.First, p.Offset, p.BeforeEnd = x.sel-p.Count+2, 0, true
+	}
+	if x.viewSize == (image.Point{}) {
+		return
+	}
+	for _, b := range x.boxes {
+		if b.key != x.selKey {
+			continue
+		}
+		r := x.boxPx(b.r)
+		into := func(lo, hi, size int) float32 {
+			switch {
+			case lo < 0:
+				return float32(-lo)
+			case hi > size:
+				return float32(size - hi)
+			}
+			return 0
+		}
+		x.pan.X += into(r.Min.X, r.Max.X, x.viewSize.X)
+		x.pan.Y += into(r.Min.Y, r.Max.Y, x.viewSize.Y)
+	}
+}
+
+// boxPx is a graph box in pixels, panned.
+func (x *XRayView) boxPx(r image.Rectangle) image.Rectangle {
+	sc := x.scale
+	return image.Rect(int(float32(r.Min.X)*sc), int(float32(r.Min.Y)*sc), int(float32(r.Max.X)*sc), int(float32(r.Max.Y)*sc)).
+		Add(image.Pt(int(x.pan.X), int(x.pan.Y)))
 }
 
 func isResource(n *backend.XNode) bool {
@@ -296,7 +337,7 @@ func (x *XRayView) Layout(gtx C) D {
 							if len(x.app.navStack) == 0 {
 								return D{}
 							}
-							return layout.Inset{Right: 6}.Layout(gtx, func(gtx C) D { return iconOnly(gtx, &x.backBtn, icBack, 18) })
+							return layout.Inset{Right: 6}.Layout(gtx, func(gtx C) D { return x.app.tipIcon(gtx, &x.backBtn, icBack, 18, "Back  (Esc)") })
 						}),
 						layout.Rigid(func(gtx C) D {
 							return rbg(gtx, withAlpha(pal.Accent, 0x30), 7, func(gtx C) D {
@@ -538,11 +579,8 @@ func (x *XRayView) layoutGraphView(gtx C) D {
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &x.graphTag)
 	pointer.CursorGrab.Add(gtx.Ops)
-	sc := gtx.Metric.PxPerDp
-	px := func(r image.Rectangle) image.Rectangle {
-		return image.Rect(int(float32(r.Min.X)*sc), int(float32(r.Min.Y)*sc), int(float32(r.Max.X)*sc), int(float32(r.Max.Y)*sc)).
-			Add(image.Pt(int(x.pan.X), int(x.pan.Y)))
-	}
+	x.scale, x.viewSize = gtx.Metric.PxPerDp, size
+	px := x.boxPx
 	for {
 		ev, ok := gtx.Event(pointer.Filter{
 			Target:  &x.graphTag,

@@ -8,18 +8,29 @@ import (
 // handleKeys implements k9s-style global shortcuts. Letter shortcuts are
 // only active while no text input (filter, editor, terminal) has focus.
 func (a *session) handleKeys(gtx C) {
+	// a focused shell gets every key a terminal program can use: only
+	// combinations without a terminal meaning stay global
+	inShell := a.overlay == nil && a.dock.shellFocused(gtx)
 	filters := []event.Filter{
-		key.Filter{Name: key.NameEscape},
-		key.Filter{Name: "K", Required: key.ModShortcut},
-		key.Filter{Name: "P", Required: key.ModShortcut, Optional: key.ModShift},
-		key.Filter{Name: "T", Required: key.ModShortcut},
-		key.Filter{Name: "W", Required: key.ModShortcut},
+		key.Filter{Name: "P", Required: key.ModShortcut | key.ModShift},
 		key.Filter{Name: key.NameTab, Required: key.ModShortcut, Optional: key.ModShift},
 		key.Filter{Name: ",", Required: key.ModShortcut},
 		key.Filter{Name: "=", Required: key.ModShortcut, Optional: key.ModShift},
 		key.Filter{Name: "+", Required: key.ModShortcut, Optional: key.ModShift},
 		key.Filter{Name: "-", Required: key.ModShortcut},
 		key.Filter{Name: "0", Required: key.ModShortcut},
+	}
+	if !inShell {
+		filters = append(filters, key.Filter{Name: key.NameEscape}, key.Filter{Name: key.NameF1})
+	}
+	if !inShell || key.ModShortcut != key.ModCtrl { // Cmd never reaches a shell
+		filters = append(filters,
+			key.Filter{Name: "K", Required: key.ModShortcut},
+			key.Filter{Name: "P", Required: key.ModShortcut},
+			key.Filter{Name: "T", Required: key.ModShortcut},
+			key.Filter{Name: "W", Required: key.ModShortcut},
+			key.Filter{Name: "B", Required: key.ModShortcut},
+		)
 	}
 	for i := range min(9, len(a.sessions)) {
 		filters = append(filters, key.Filter{Name: key.Name(itoa(i + 1)), Required: key.ModShortcut})
@@ -29,7 +40,9 @@ func (a *session) handleKeys(gtx C) {
 		filters = append(filters,
 			key.Filter{Name: ":", Optional: key.ModShift},
 			key.Filter{Name: ";", Required: key.ModShift},
-			key.Filter{Name: "/"},
+			// "/" is Shift+7 on several layouts; "?" comes as Shift+/ on Windows
+			key.Filter{Name: "/", Optional: key.ModShift},
+			key.Filter{Name: "?", Optional: key.ModShift},
 			key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow},
 			key.Filter{Name: key.NamePageUp}, key.Filter{Name: key.NamePageDown},
 			key.Filter{Name: key.NameHome}, key.Filter{Name: key.NameEnd},
@@ -95,6 +108,10 @@ func (a *session) onKey(gtx C, e key.Event, nav bool) {
 		} else {
 			a.cycleTab(1)
 		}
+	case e.Name == key.NameF1, !sc && nav && (e.Name == "?" || shiftSlashIsHelp && e.Name == "/" && e.Modifiers.Contain(key.ModShift)):
+		a.openOverlay(newHelpPanel(a))
+	case sc && e.Name == "B":
+		a.toggleSidebar()
 	case e.Modifiers.Contain(key.ModShortcut) && e.Name == ",":
 		a.openOverlay(newPrefsPanel(a))
 	case sc && len(e.Name) == 1 && e.Name[0] >= '1' && e.Name[0] <= '9':
@@ -140,6 +157,7 @@ func (a *session) onKey(gtx C, e key.Event, nav bool) {
 		v.confirmDelete()
 	case e.Name == "R" && ctrl:
 		v.refresh()
+		a.drawer.reload()
 	case e.Name == "L":
 		v.logs(false)
 	case e.Name == "P":
@@ -168,15 +186,26 @@ func (a *session) onKey(gtx C, e key.Event, nav bool) {
 		} else {
 			v.xray()
 		}
-	case e.Name == "C" && v.gvr == "v1/nodes":
-		if r, ok := v.selected(); ok && !nodeCordoned(r) {
+	case e.Name == "C" || e.Name == "U":
+		verb, want := "Cordon", false
+		if e.Name == "U" {
+			verb, want = "Uncordon", true
+		}
+		r, ok := v.selected()
+		switch {
+		case !ok:
+		case v.gvr != "v1/nodes":
+			v.unsupported(verb)
+		case nodeCordoned(r) != want:
+			a.flash(r.ID+" is already "+map[bool]string{true: "schedulable", false: "cordoned"}[want], false)
+		default:
 			v.toggleCordon()
 		}
-	case e.Name == "U" && v.gvr == "v1/nodes":
-		if r, ok := v.selected(); ok && nodeCordoned(r) {
-			v.toggleCordon()
+	case e.Name == "V":
+		if _, ok := v.selected(); ok && !isHelm(v.gvr) {
+			v.unsupported("Values")
+			return
 		}
-	case e.Name == "V" && isHelm(v.gvr):
 		v.details(tabValues)
 	case e.Name == "B":
 		a.back()

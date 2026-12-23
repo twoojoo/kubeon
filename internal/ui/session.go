@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"gioui.org/widget"
 
@@ -39,6 +40,9 @@ type session struct {
 	pfStates     map[string]string // last state seen per tunnel id (onForwardChange)
 	unread       int
 	healthCancel context.CancelFunc
+	lost         error     // the API server stopped answering (nil = it answers)
+	lastSeen     time.Time // its last answer before that
+	reconnectBtn widget.Clickable
 
 	sidebar   *Sidebar
 	ai        *AIPanel
@@ -46,6 +50,7 @@ type session struct {
 	tabIdx    int
 	newTabBtn widget.Clickable
 	view      *ResourceView
+	sorts     map[string]sortOrder // chosen by the user, per resource
 	ovw       *OverviewView
 	xray      *XRayView
 	san       *SanitizerView
@@ -60,7 +65,7 @@ type session struct {
 }
 
 func newSession(app *App, kctx string) *session {
-	s := &session{App: app, ctx: kctx}
+	s := &session{App: app, ctx: kctx, sorts: map[string]sortOrder{}}
 	s.sidebar = newSidebar(s)
 	s.ai = newAIPanel(s)
 	s.view = newResourceView(s)
@@ -205,6 +210,7 @@ func (s *session) disconnect() {
 		s.healthCancel()
 		s.healthCancel = nil
 	}
+	s.lost = nil
 	if s.cluster != nil {
 		s.cluster.Close()
 		s.cluster = nil
@@ -316,13 +322,7 @@ func (a *App) closeCluster(s *session) {
 // be cut.
 func (a *App) confirmClose(s *session) {
 	var what []string
-	shells := 0
-	for _, t := range s.dock.tabs {
-		if tm, ok := t.(*Terminal); ok && tm.running() {
-			shells++
-		}
-	}
-	if shells > 0 {
+	if shells := s.openShells(); shells > 0 {
 		what = append(what, fmt.Sprintf("%d open shell(s)", shells))
 	}
 	if s.cluster != nil {

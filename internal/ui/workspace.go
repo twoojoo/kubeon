@@ -3,6 +3,8 @@ package ui
 import (
 	"fmt"
 	"image"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -587,7 +589,8 @@ func (a *session) bookmarkCurrent() {
 		}
 		a.flash("Bookmarked "+n, false)
 	})
-	p.editor.SetText(name)
+	p.prefill(name)
+	p.hint, p.okLabel = "Bookmark name", "Save"
 	p.icon = icBookmark
 	a.openOverlay(p)
 }
@@ -595,10 +598,8 @@ func (a *session) bookmarkCurrent() {
 // openBookmark restores a saved view.
 func (a *session) openBookmark(b prefs.Bookmark) {
 	a.ns = b.Namespace
-	a.view.filter.SetText(b.Filter)
-	a.view.lastFilter = ""
-	a.openResource(b.GVR)
-	a.view.applyFilter()
+	a.navStack = nil
+	a.show(navState{page: b.GVR, gvr: b.GVR, filter: b.Filter})
 	a.sidebar.active = "bm:" + b.Name
 }
 
@@ -629,14 +630,41 @@ func (a *session) pickBookmark() {
 type tabState struct {
 	st     navState
 	ns     string
-	filter string
 	title  string
+	back   []navState
+	marked map[string]bool
+	scroll layout.Position
+	drawer *drawerState // nil = closed
 	close  widget.Clickable
 	click  widget.Clickable
 }
 
+// drawerState is what the details drawer of a tab shows.
+type drawerState struct {
+	gvr, path string
+	tab       int
+}
+
 func (a *session) snapshotTab() *tabState {
-	return &tabState{st: a.current(), ns: a.ns, filter: a.view.filter.Text(), title: a.pageTitleSafe()}
+	t := &tabState{st: a.current(), ns: a.ns, title: a.pageTitleSafe(), back: slices.Clone(a.navStack),
+		marked: maps.Clone(a.view.marked), scroll: a.view.list.Position}
+	if a.drawer.open {
+		t.drawer = &drawerState{a.drawer.gvr, a.drawer.path, a.drawer.tab}
+	}
+	return t
+}
+
+// restoreTab puts a saved tab back on screen as it was left. The snapshot
+// it was saved in stays untouched.
+func (a *session) restoreTab(t *tabState) {
+	a.ns = t.ns
+	a.navStack = slices.Clone(t.back)
+	a.show(t.st)
+	a.view.marked = maps.Clone(t.marked)
+	a.view.list.Position = t.scroll
+	if d := t.drawer; d != nil {
+		a.drawer.show(d.gvr, d.path, d.tab, false)
+	}
 }
 
 func (a *session) ensureTabs() {
@@ -664,13 +692,7 @@ func (a *session) switchTab(i int) {
 	}
 	a.tabs[a.tabIdx] = a.snapshotTab()
 	a.tabIdx = i
-	t := a.tabs[i]
-	a.ns = t.ns
-	a.view.filter.SetText(t.filter)
-	a.view.lastFilter = ""
-	a.navStack = nil
-	a.show(t.st)
-	a.view.applyFilter()
+	a.restoreTab(a.tabs[i])
 }
 
 func (a *session) closeTab(i int) {
@@ -684,13 +706,7 @@ func (a *session) closeTab(i int) {
 		next := min(i, len(a.tabs)-1)
 		a.tabIdx = -1
 		a.tabIdx = next
-		t := a.tabs[next]
-		a.ns = t.ns
-		a.view.filter.SetText(t.filter)
-		a.view.lastFilter = ""
-		a.navStack = nil
-		a.show(t.st)
-		a.view.applyFilter()
+		a.restoreTab(a.tabs[next])
 	case i < cur:
 		a.tabIdx--
 	}
@@ -711,7 +727,6 @@ func (a *session) layoutTabs(gtx C) D {
 	if len(a.tabs) < 2 {
 		return D{}
 	}
-	th := a.th
 	a.tabs[a.tabIdx].title = a.pageTitleSafe()
 	a.tabs[a.tabIdx].ns = a.ns
 	for i, t := range a.tabs {
@@ -760,9 +775,9 @@ func (a *session) layoutTabs(gtx C) D {
 								title += " · " + t.ns
 							}
 							gtx.Constraints.Min.Y = h
-							return layout.W.Layout(gtx, func(gtx C) D { return lbl(gtx, th, fontSans, 12, c, title) })
+							return layout.W.Layout(gtx, func(gtx C) D { return a.tipLbl(gtx, fmt.Sprintf("tab/%p", t), fontSans, 12, c, title) })
 						}),
-						layout.Rigid(func(gtx C) D { return iconOnly(gtx, &t.close, icClose, 11) }),
+						layout.Rigid(func(gtx C) D { return a.tipIcon(gtx, &t.close, icClose, 11, "Close tab") }),
 					)
 				})
 			})
@@ -771,7 +786,7 @@ func (a *session) layoutTabs(gtx C) D {
 	ch = append(ch, layout.Rigid(func(gtx C) D {
 		gtx.Constraints.Min.Y = h
 		return layout.Center.Layout(gtx, func(gtx C) D {
-			return layout.Inset{Left: 4, Right: 4}.Layout(gtx, func(gtx C) D { return iconOnly(gtx, &a.newTabBtn, icAdd, 15) })
+			return layout.Inset{Left: 4, Right: 4}.Layout(gtx, func(gtx C) D { return a.tipIcon(gtx, &a.newTabBtn, icAdd, 15, "New tab") })
 		})
 	}))
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)

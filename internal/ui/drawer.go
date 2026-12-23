@@ -2,12 +2,16 @@ package ui
 
 import (
 	"fmt"
-	"gioui.org/io/key"
+	"image"
 	"io"
+	"sort"
 	"strings"
+	"time"
 
 	"gioui.org/io/clipboard"
+	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
@@ -37,7 +41,14 @@ type Drawer struct {
 	original  string
 	loading   bool
 	errMsg    string
+	detErr    string // why the details could not be read
+	secErr    string // … the secret data
 	seq       int
+
+	refreshing bool      // a quiet reload is running
+	nextAt     time.Time // next quiet reload
+	gone       bool      // the object no longer exists (its last state is shown)
+	rowPrint   string    // last seen table row, without its age
 
 	describe widget.Editor
 	yaml     widget.Editor
@@ -61,6 +72,7 @@ type Drawer struct {
 	tabBtns                               [tabCount]widget.Clickable
 	closeBtn, editBtn, saveBtn, revertBtn widget.Clickable
 	revealBtn, envBtn, dlBtn, allValBtn   widget.Clickable
+	refreshBtn                            widget.Clickable
 }
 
 func newDrawer(a *session) *Drawer {
@@ -116,6 +128,9 @@ func (d *Drawer) show(gvr, path string, tab int, edit bool) {
 		tab = d.tabs()[0]
 	}
 	d.tab = tab
+	if d.editing && d.dirty { // same object: its unsaved edits stay
+		return
+	}
 	d.setEditing(edit && d.hasTab(tabYAML))
 }
 
@@ -160,6 +175,8 @@ func (d *Drawer) close() {
 	d.stashDraft()
 	d.open, d.editing, d.dirty = false, false, false
 	d.gvr, d.path = "", ""
+	d.seq++ // drop a reload in flight
+	d.refreshing, d.gone = false, false
 	d.secret = nil
 }
 
@@ -172,19 +189,84 @@ func (d *Drawer) setEditing(on bool) {
 	}
 }
 
+// drawerRefresh is how often an open drawer is read again. Changes of its
+// table row are picked up at once.
+const drawerRefresh = 10 * time.Second
+
+// load reads the object for the first time.
 func (d *Drawer) load() {
+	d.loading, d.errMsg, d.dirty = true, "", false
+	d.refreshing = false // superseded
+	d.gone, d.rowPrint = false, ""
+	d.read(false)
+}
+
+// reload reads the object again behind what is shown, keeping the scroll
+// position, selections and unsaved edits.
+func (d *Drawer) reload() {
+	if d.open && !d.loading && !d.refreshing && d.path != "" {
+		d.refreshing = true
+		d.read(true)
+	}
+}
+
+// rowChanged reloads when the table shows a new state of the object.
+func (d *Drawer) rowChanged(r backend.Row, cols []backend.Column) {
+	var b strings.Builder
+	for i, c := range r.Cells {
+		if i < len(cols) {
+			switch n := cols[i].Name; {
+			case n == "AGE" || n == "LAST SEEN", strings.Contains(n, "CPU"), strings.Contains(n, "MEM"):
+				continue // changes all the time
+			}
+		}
+		b.WriteString(c + "\x00")
+	}
+	prev := d.rowPrint
+	d.rowPrint = b.String()
+	if prev != "" && prev != d.rowPrint {
+		d.reload()
+	}
+}
+
+// setText replaces the text of a read-only viewer without moving its scroll
+// position: the caret is put on a line in view, or the editor would scroll
+// to it.
+func setText(ed *widget.Editor, s string) {
+	if ed.Text() == s {
+		return
+	}
+	ed.SetText(s)
+	off := sort.Search(ed.Len(), func(i int) bool {
+		ed.SetCaret(i, i)
+		return ed.CaretCoords().Y >= 40
+	})
+	ed.SetCaret(off, off)
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func (d *Drawer) read(quiet bool) {
 	c := d.app.cluster
 	if c == nil {
+		d.refreshing = false
 		return
 	}
 	d.seq++
 	seq, gvr, path, all := d.seq, d.gvr, d.path, d.allValues
-	d.loading, d.errMsg, d.dirty = true, "", false
 	go func() {
 		desc, derr := c.Describe(gvr, path)
-		var det *backend.Details
+		var (
+			det             *backend.Details
+			detErr, secErrs error
+		)
 		if !isHelm(gvr) {
-			det, _ = c.Details(gvr, path)
+			det, detErr = c.Details(gvr, path)
 		}
 		var (
 			y, vals string
@@ -197,13 +279,19 @@ func (d *Drawer) load() {
 			y, yerr = c.YAML(gvr, path)
 		}
 		if gvr == "v1/secrets" {
-			sec, _ = c.SecretData(path)
+			sec, secErrs = c.SecretData(path)
 		}
 		d.app.post(func() {
 			if seq != d.seq {
 				return
 			}
-			d.loading = false
+			d.loading, d.refreshing = false, false
+			d.nextAt = time.Now().Add(drawerRefresh)
+			if quiet {
+				d.refreshed(desc, derr, det, detErr, y, vals, yerr, sec, secErrs)
+				return
+			}
+			d.detErr, d.secErr = errText(detErr), errText(secErrs)
 			if derr != nil {
 				desc = derr.Error()
 			}
@@ -214,15 +302,13 @@ func (d *Drawer) load() {
 			d.details = det
 			d.detV.reset()
 			d.yaml.SetText(y)
-			if strings.TrimSpace(vals) == "" || strings.TrimSpace(vals) == "{}" {
-				vals = "# no user-supplied values"
-			}
+			vals = helmValuesText(vals)
 			d.values.SetText(vals)
 			d.yamlV.set(y)
 			d.valV.set(vals)
 			d.original = y
 			d.secret = sec
-			if draft, ok := d.app.drafts[d.draftKey()]; ok && yerr == nil {
+			if draft, ok := d.app.drafts[d.draftKey()]; ok && yerr == nil && !d.app.readOnly() {
 				d.yaml.SetText(draft)
 				d.setEditing(true)
 				d.dirty = draft != y
@@ -230,6 +316,48 @@ func (d *Drawer) load() {
 			}
 		})
 	}()
+}
+
+// refreshed shows the outcome of a quiet reload. What could not be read
+// keeps its last value: the first load already reported lasting errors.
+func (d *Drawer) refreshed(desc string, derr error, det *backend.Details, detErr error, y, vals string, yerr error, sec []backend.SecretEntry, secErr error) {
+	if derr != nil && strings.Contains(derr.Error(), "not found") {
+		d.gone = true
+		return
+	}
+	d.gone = false
+	if derr == nil && d.describe.SelectionLen() == 0 {
+		setText(&d.describe, desc)
+	}
+	if detErr == nil && det != nil {
+		d.details, d.detErr = det, ""
+	}
+	if secErr == nil && sec != nil {
+		d.secret, d.secErr = sec, ""
+	}
+	if yerr != nil || d.editing { // edits are compared with what they started from
+		return
+	}
+	d.errMsg = ""
+	if isHelm(d.gvr) {
+		if v := helmValuesText(vals); !d.valV.sel.active() {
+			setText(&d.values, v)
+			d.valV.set(v)
+		}
+		return
+	}
+	if !d.yamlV.sel.active() {
+		d.original = y
+		d.yaml.SetText(y)
+		d.yamlV.set(y)
+	}
+}
+
+func helmValuesText(vals string) string {
+	if s := strings.TrimSpace(vals); s == "" || s == "{}" {
+		return "# no user-supplied values"
+	}
+	return vals
 }
 
 // saveReviewed applies exactly the manifest shown and dry-run in the diff
@@ -290,6 +418,16 @@ func copyText(gtx C, s string) {
 // Layout draws the drawer.
 func (d *Drawer) Layout(gtx C) D {
 	th := d.app.th
+	if d.refreshBtn.Clicked(gtx) {
+		d.reload()
+	}
+	if !d.loading && !d.refreshing && !d.gone && d.app.lost == nil {
+		if wait := time.Until(d.nextAt); wait > 0 {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(wait)})
+		} else {
+			d.reload()
+		}
+	}
 	for i := range d.tabBtns {
 		if d.tabBtns[i].Clicked(gtx) {
 			d.tab = i
@@ -361,8 +499,20 @@ func (d *Drawer) Layout(gtx C) D {
 								layout.Flexed(1, func(gtx C) D { return lbl(gtx, th, fontSans, 14, pal.TextBright, d.path) }),
 							)
 						}),
-						layout.Rigid(func(gtx C) D { return iconOnly(gtx, &d.closeBtn, icClose, 16) }),
+						layout.Rigid(func(gtx C) D { return d.app.tipIcon(gtx, &d.refreshBtn, icRestart, 16, "Refresh  (Ctrl R)") }),
+						layout.Rigid(func(gtx C) D { return d.app.tipIcon(gtx, &d.closeBtn, icClose, 16, "Close  (Esc)") }),
 					)
+				})
+			})
+		}),
+		layout.Rigid(func(gtx C) D {
+			if !d.gone {
+				return D{}
+			}
+			return bg(gtx, withAlpha(pal.Warn, 0x30), func(gtx C) D {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return insetHV(12, 5).Layout(gtx, func(gtx C) D {
+					return iconText(gtx, th, icWarning, 12, pal.Warn, "No longer exists: this is its last known state")
 				})
 			})
 		}),
@@ -383,19 +533,23 @@ func (d *Drawer) Layout(gtx C) D {
 				return d.layoutSecret(gtx)
 			}
 			if d.tab == tabOverview {
+				if d.details == nil && d.detErr != "" {
+					return d.layoutError(gtx, "Cannot read the details: "+d.detErr)
+				}
 				return d.detV.Layout(gtx, d.details)
 			}
-			if d.editing {
+			editing := d.editing && d.tab == tabYAML
+			if editing {
 				fill(gtx, pal.Bg)
 			}
-			if !d.editing && (d.tab == tabYAML || d.tab == tabValues) && d.errMsg == "" {
+			if !editing && (d.tab == tabYAML || d.tab == tabValues) && d.errMsg == "" {
 				v := d.yamlV
 				if d.tab == tabValues {
 					v = d.valV
 				}
 				return inset(8).Layout(gtx, func(gtx C) D { return v.Layout(gtx, th) })
 			}
-			if d.editing {
+			if editing {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Flexed(1, func(gtx C) D {
 						return inset(10).Layout(gtx, func(gtx C) D {
@@ -432,7 +586,7 @@ func (d *Drawer) layoutTabActions(gtx C) D {
 	th := d.app.th
 	switch d.tab {
 	case tabYAML:
-		if d.app.readOnly() {
+		if d.app.readOnly() && !d.editing {
 			return iconText(gtx, th, icLock, 12, pal.TextDim, "read-only")
 		}
 		if !d.editing {
@@ -465,8 +619,21 @@ func (d *Drawer) layoutTabActions(gtx C) D {
 	return D{}
 }
 
+// layoutError tells a failed read from an object without data.
+func (d *Drawer) layoutError(gtx C, msg string) D {
+	return layout.Center.Layout(gtx, func(gtx C) D {
+		return inset(16).Layout(gtx, func(gtx C) D {
+			gtx.Constraints.Min = image.Point{}
+			return d.app.selText(gtx, "drawererr", fontSans, 13, pal.Err, msg, 0)
+		})
+	})
+}
+
 func (d *Drawer) layoutSecret(gtx C) D {
 	th := d.app.th
+	if d.secErr != "" {
+		return d.layoutError(gtx, "Cannot read the secret: "+d.secErr)
+	}
 	if len(d.secret) == 0 {
 		return layout.Center.Layout(gtx, func(gtx C) D {
 			return lbl(gtx, th, fontSans, 13, pal.TextDim, "Secret has no data")
@@ -503,9 +670,9 @@ func (d *Drawer) layoutSecret(gtx C) D {
 										if shown {
 											ic = icEyeOff
 										}
-										return iconOnly(gtx, eye, ic, 15)
+										return d.app.tipIcon(gtx, eye, ic, 15, "Show or hide the value")
 									}),
-									layout.Rigid(func(gtx C) D { return iconOnly(gtx, cp, icCopyText, 15) }),
+									layout.Rigid(func(gtx C) D { return d.app.tipIcon(gtx, cp, icCopyText, 15, "Copy the value") }),
 								)
 							}),
 							layout.Rigid(layout.Spacer{Height: 6}.Layout),
@@ -568,7 +735,13 @@ func (d *Drawer) tabButton(gtx C, i int) D {
 		if active || cl.Hovered() {
 			c = pal.TextBright
 		}
-		return insetHV(10, 7).Layout(gtx, func(gtx C) D { return iconText(gtx, th, ic, 13, c, tabNames[i]) })
+		return insetHV(10, 7).Layout(gtx, func(gtx C) D {
+			name := tabNames[i]
+			if i == tabYAML && d.editing && d.dirty {
+				name += " •" // unsaved edits
+			}
+			return iconText(gtx, th, ic, 13, c, name)
+		})
 	})
 	if active {
 		fillRRect(gtx, pal.Accent, rect(gtx.Dp(6), dims.Size.Y-gtx.Dp(2), dims.Size.X-gtx.Dp(6), dims.Size.Y), gtx.Dp(1))

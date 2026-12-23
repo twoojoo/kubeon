@@ -127,7 +127,9 @@ func (h *harness) press(name key.Name, mods ...key.Modifiers) {
 }
 
 func (h *harness) typeText(s string) {
-	h.events(key.EditEvent{Text: s})
+	h.frame()
+	// as the window does: typed text replaces the selection
+	h.events(key.EditEvent{Range: h.r.EditorState().Selection.Range, Text: s})
 }
 
 func (h *harness) shot(name string) {

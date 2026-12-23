@@ -120,6 +120,8 @@ var (
 	icSettings   = mustIcon(icons.ActionSettings)
 	icTool       = mustIcon(icons.ActionBuild)
 	icIdea       = mustIcon(icons.ActionLightbulbOutline)
+	icMenu       = mustIcon(icons.NavigationMenu)
+	icMore       = mustIcon(icons.NavigationMoreVert)
 	icPerson     = mustIcon(icons.SocialPerson)
 )
 

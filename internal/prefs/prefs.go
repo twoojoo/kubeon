@@ -71,6 +71,15 @@ type Prefs struct {
 	// UIScale enlarges or shrinks the whole interface (1 = 100%).
 	UIScale float64 `json:"uiScale,omitempty"`
 
+	// Panel sizes (dp; the drawer as a fraction of the main area). 0 = default.
+	SidebarWidth   float32 `json:"sidebarWidth,omitempty"`
+	SidebarHidden  bool    `json:"sidebarHidden,omitempty"`
+	AssistantWidth float32 `json:"assistantWidth,omitempty"`
+	DrawerFraction float32 `json:"drawerFraction,omitempty"`
+
+	// DesktopNotifications sends cluster events to the desktop; nil = on.
+	DesktopNotifications *bool `json:"desktopNotifications,omitempty"`
+
 	// OpenContexts are the clusters open in the window, in bar order;
 	// ActiveContext is the one on screen. Both are restored on start.
 	OpenContexts  []string `json:"openContexts,omitempty"`
@@ -124,6 +133,12 @@ func (p *Prefs) Save() error {
 	b, _ := json.MarshalIndent(p, "", "  ")
 	return WriteFileAtomic(p.path, b)
 }
+
+// NotifyDesktop reports whether cluster events go to the desktop.
+func (p *Prefs) NotifyDesktop() bool { return p.DesktopNotifications == nil || *p.DesktopNotifications }
+
+// SetNotifyDesktop turns desktop notifications on or off.
+func (p *Prefs) SetNotifyDesktop(on bool) { p.DesktopNotifications = &on }
 
 var prodRx = regexp.MustCompile(`(?i)(^|[^a-z])(prod|production|prd|live)([^a-z]|$)`)
 

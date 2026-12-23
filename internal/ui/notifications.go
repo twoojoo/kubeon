@@ -37,6 +37,20 @@ func (a *session) startHealth(c *backend.Cluster) {
 			a.onHealth(ev)
 		})
 	})
+	go c.WatchConnection(ctx, 5*time.Second, func(err error, last time.Time) {
+		a.post(func() {
+			if ctx.Err() == nil {
+				a.onConnection(err, last)
+			}
+		})
+	})
+	go c.WatchResources(ctx, 10*time.Second, func() {
+		a.post(func() {
+			if ctx.Err() == nil { // new or removed CRDs
+				a.sidebar.reload(c)
+			}
+		})
+	})
 }
 
 // clusterEvent is a health event and the cluster it happened on.
@@ -62,11 +76,8 @@ func (a *session) onHealth(ev []backend.HealthEvent) {
 		a.events = append(a.events[:0:0], a.events[n:]...)
 	}
 	a.unread += len(ev)
-	if !a.notifyOn {
-		return
-	}
 	// desktop: coalesce bursts into one notification
-	if a.notifier != nil {
+	if a.notifier != nil && a.prefs.NotifyDesktop() {
 		summary, body, urg := ev[0].Title, ev[0].Body, urgency(ev[0].Severity)
 		if len(ev) > 1 {
 			summary = itoa(len(ev)) + " cluster events"
@@ -84,8 +95,12 @@ func (a *session) onHealth(ev []backend.HealthEvent) {
 		n := a.notifier
 		go func() { _ = n.Send(AppName+" · "+a.ctx+" · "+summary, body, urg) }()
 	}
+	if a.statusErr && a.statusLeft() > 0 && !a.statusHealth {
+		return // don't hide the outcome of an action: the event is in the list
+	}
 	last := ev[len(ev)-1]
 	a.flash(last.Title+" — "+last.Body, last.Severity == backend.SevErr)
+	a.statusHealth = true
 }
 
 func urgency(s backend.Severity) byte {
@@ -145,7 +160,10 @@ func (p *NotifPanel) Layout(gtx C) D {
 	a := p.app
 	th := a.th
 	if p.toggleBtn.Clicked(gtx) {
-		a.notifyOn = !a.notifyOn
+		a.prefs.SetNotifyDesktop(!a.prefs.NotifyDesktop())
+		if err := a.prefs.Save(); err != nil {
+			a.flash("save preferences: "+err.Error(), true)
+		}
 	}
 	if p.clrBtn.Clicked(gtx) {
 		a.events = nil
@@ -164,7 +182,7 @@ func (p *NotifPanel) Layout(gtx C) D {
 							layout.Rigid(layout.Spacer{Width: 8}.Layout),
 							layout.Rigid(func(gtx C) D { return badge(gtx, th, itoa(len(a.events)), pal.Text, pal.Bg) }),
 							layout.Flexed(1, layout.Spacer{}.Layout),
-							layout.Rigid(func(gtx C) D { return toggle(gtx, th, &p.toggleBtn, "Desktop notifications", a.notifyOn) }),
+							layout.Rigid(func(gtx C) D { return toggle(gtx, th, &p.toggleBtn, "Desktop notifications", a.prefs.NotifyDesktop()) }),
 							layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &p.clrBtn, icClear, "Clear", pal.TextDim, colorNRGBA{}) }),
 						)
 					})

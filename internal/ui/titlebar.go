@@ -49,7 +49,7 @@ func (t *TitleBar) Layout(gtx C) D {
 		}
 	}
 	if t.closeBtn.Clicked(gtx) {
-		t.perform(system.ActionClose)
+		a.requestClose()
 	}
 	if t.prefsBtn.Clicked(gtx) {
 		a.openOverlay(newPrefsPanel(a))
@@ -78,7 +78,7 @@ func (t *TitleBar) Layout(gtx C) D {
 	// same surface as the sidebar/panels; the brand block lines up with
 	// the sidebar via a divider
 	fillRect(gtx, pal.Sidebar, image.Rect(0, 0, w, h))
-	sideW := gtx.Dp(240) + gtx.Dp(clusterBarWidth) + gtx.Dp(1)
+	sideW := max(gtx.Dp(100), a.panels.sidePx) + gtx.Dp(clusterBarWidth) + gtx.Dp(1)
 	fillRect(gtx, pal.Border, image.Rect(sideW, gtx.Dp(8), sideW+gtx.Dp(1), h-gtx.Dp(8)))
 	fillRect(gtx, pal.Border, image.Rect(0, h-gtx.Dp(1), w, h))
 
@@ -145,14 +145,16 @@ func (t *TitleBar) Layout(gtx C) D {
 		ag.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(220), h)}
 		aiDims = layout.Flex{Alignment: layout.Middle}.Layout(ag,
 			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Right: 2}.Layout(gtx, func(gtx C) D { return iconOnly(gtx, &t.prefsBtn, icSettings, 16) })
+				return layout.Inset{Right: 2}.Layout(gtx, func(gtx C) D {
+					return a.tipIcon(gtx, &t.prefsBtn, icSettings, 16, "Preferences  ("+shortcutLabel(",")+")")
+				})
 			}),
 			layout.Rigid(func(gtx C) D {
 				ic := icMoon
 				if pal.Light {
 					ic = icSun
 				}
-				return layout.Inset{Right: 4}.Layout(gtx, func(gtx C) D { return iconOnly(gtx, &t.themeBtn, ic, 16) })
+				return layout.Inset{Right: 4}.Layout(gtx, func(gtx C) D { return a.tipIcon(gtx, &t.themeBtn, ic, 16, "Light or dark theme") })
 			}),
 			layout.Rigid(func(gtx C) D {
 				if a.cluster == nil {

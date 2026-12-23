@@ -31,6 +31,8 @@ type clusterBar struct {
 // state is the connection state of the session: its label and color.
 func (s *session) state() (string, colorNRGBA) {
 	switch {
+	case s.cluster != nil && s.lost != nil:
+		return "connection lost", pal.Err
 	case s.cluster != nil:
 		return "connected · " + s.cluster.Version(), pal.Ok
 	case s.connecting != "":
@@ -53,8 +55,11 @@ func (a *App) layoutClusterBar(gtx C) D {
 	if b.addBtn.Hovered() {
 		a.hint("bar/add", "Open a cluster")
 	}
+	if a.panels.menuBtn.Clicked(gtx) {
+		a.toggleSidebar()
+	}
 	open := a.sessions // closing one while drawing must not shift the others
-	return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
+	bars := func(gtx C) D {
 		l := material.List(a.th, &b.list)
 		l.AnchorStrategy = material.Overlay // a reserved scrollbar column would cut the icons
 		return l.Layout(gtx, len(open)+1, func(gtx C, i int) D {
@@ -66,7 +71,23 @@ func (a *App) layoutClusterBar(gtx C) D {
 			}
 			return a.layoutBarItem(gtx, open[i], i)
 		})
-	})
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(layout.Spacer{Height: 6}.Layout),
+		layout.Flexed(1, bars),
+		layout.Rigid(func(gtx C) D {
+			gtx.Constraints.Min.X = w
+			tip := "Hide the sidebar"
+			if a.panels.sidePx == 0 {
+				tip = "Show the sidebar"
+			}
+			return layout.Inset{Top: 6, Bottom: 8}.Layout(gtx, func(gtx C) D {
+				return layout.Center.Layout(gtx, func(gtx C) D {
+					return a.tipIcon(gtx, &a.panels.menuBtn, icMenu, 20, tip+"  ("+shortcutLabel("B")+")")
+				})
+			})
+		}),
+	)
 }
 
 func (a *App) layoutBarItem(gtx C, s *session, i int) D {

@@ -24,6 +24,9 @@ type Picker struct {
 	allowFree bool
 	onPick    func(string)
 	exact     func(string) bool // free text accepted as-is when true
+	free      bool              // the typed text is a value of its own (exact)
+	hint      string            // editor placeholder
+	okLabel   string            // when set, Cancel and OK buttons are shown
 	icon      *widget.Icon      // item icon override
 	done      bool
 	focused   bool
@@ -32,6 +35,31 @@ type Picker struct {
 	editor widget.Editor
 	list   widget.List
 	tag    int
+
+	okBtn, cancelBtn widget.Clickable
+}
+
+// prefill proposes a value: it is selected, so typing replaces it.
+func (p *Picker) prefill(s string) {
+	p.editor.SetText(s)
+	p.editor.SetCaret(p.editor.Len(), 0)
+}
+
+// setItems replaces the entries, keeping the typed text and the selection.
+func (p *Picker) setItems(items []string) {
+	cur := ""
+	if p.sel >= 0 && p.sel < len(p.matches) {
+		cur = p.items[p.matches[p.sel]]
+	}
+	pos := p.list.Position
+	p.items, p.lastQ = items, "\x00"
+	p.refilter()
+	for i, m := range p.matches {
+		if items[m] == cur {
+			p.sel, p.list.Position = i, pos
+			return
+		}
+	}
 }
 
 func newPicker(a *session, title string, items []string, allowFree bool, onPick func(string)) *Picker {
@@ -72,16 +100,27 @@ func (p *Picker) refilter() {
 		}
 	}
 	p.matches = append(append(p.matches, prefix...), rest...)
-	p.sel = 0
+	// what is highlighted is what Enter does: the typed text when it is a
+	// command of its own, else the first match
+	raw := strings.TrimSpace(p.editor.Text())
+	p.free = p.allowFree && raw != "" && p.exact != nil && p.exact(raw)
+	p.sel = p.firstSel()
 	p.list.Position = layout.Position{}
 }
 
+// firstSel is the topmost selection: -1 stands for the typed text.
+func (p *Picker) firstSel() int {
+	if p.free {
+		return -1
+	}
+	return 0
+}
+
 func (p *Picker) pick(gtx C) {
+	p.refilter() // the last keystrokes may come in this same frame
 	raw := strings.TrimSpace(p.editor.Text())
 	var val string
 	switch {
-	case p.allowFree && raw != "" && p.exact != nil && p.exact(raw):
-		val = raw
 	case p.sel >= 0 && p.sel < len(p.matches):
 		val = p.items[p.matches[p.sel]]
 	case p.allowFree:
@@ -114,7 +153,7 @@ func (p *Picker) Layout(gtx C) D {
 		if e, ok := ev.(key.Event); ok && e.State == key.Press {
 			switch e.Name {
 			case key.NameUpArrow:
-				p.sel = max(0, p.sel-1)
+				p.sel = max(p.firstSel(), p.sel-1)
 			case key.NameDownArrow, key.NameTab:
 				p.sel = min(len(p.matches)-1, p.sel+1)
 			}
@@ -131,6 +170,12 @@ func (p *Picker) Layout(gtx C) D {
 		}
 	}
 	p.refilter()
+	if p.okBtn.Clicked(gtx) {
+		p.pick(gtx)
+	}
+	if p.cancelBtn.Clicked(gtx) {
+		p.done = true
+	}
 
 	w := min(gtx.Dp(640), gtx.Constraints.Max.X-gtx.Dp(40))
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
@@ -150,7 +195,11 @@ func (p *Picker) Layout(gtx C) D {
 								layout.Rigid(func(gtx C) D { return mdi(gtx, icSearch, pal.Accent, 20) }),
 								layout.Rigid(layout.Spacer{Width: 10}.Layout),
 								layout.Flexed(1, func(gtx C) D {
-									e := material.Editor(th, &p.editor, "Type to filter…")
+									hint := p.hint
+									if hint == "" {
+										hint = "Type to filter…"
+									}
+									e := material.Editor(th, &p.editor, hint)
 									e.TextSize = 16
 									e.Color = pal.TextBright
 									e.HintColor = pal.TextDim
@@ -160,6 +209,36 @@ func (p *Picker) Layout(gtx C) D {
 						})
 					}),
 					layout.Rigid(func(gtx C) D { return hline(gtx, pal.Border) }),
+					layout.Rigid(func(gtx C) D {
+						if !p.free || len(p.items) == 0 {
+							return D{}
+						}
+						sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(32))
+						c := pal.TextDim
+						if p.sel < 0 {
+							c = pal.TextBright
+							fillRRect(gtx, pal.Selected, image.Rect(gtx.Dp(6), 0, sz.X-gtx.Dp(6), sz.Y), gtx.Dp(5))
+						}
+						gtx.Constraints = layout.Exact(sz)
+						return layout.Inset{Left: 16, Right: 16}.Layout(gtx, func(gtx C) D {
+							return layout.W.Layout(gtx, func(gtx C) D {
+								return iconText(gtx, th, icCommand, 13, c, "Run “"+strings.TrimSpace(p.editor.Text())+"”")
+							})
+						})
+					}),
+					layout.Rigid(func(gtx C) D {
+						if p.okLabel == "" {
+							return D{}
+						}
+						return insetHV(14, 12).Layout(gtx, func(gtx C) D {
+							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+								layout.Flexed(1, layout.Spacer{}.Layout),
+								layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &p.cancelBtn, nil, "Cancel", pal.Text, pal.Hover) }),
+								layout.Rigid(layout.Spacer{Width: 8}.Layout),
+								layout.Rigid(func(gtx C) D { return button(gtx, th, &p.okBtn, p.okLabel, pal.Accent) }),
+							)
+						})
+					}),
 					layout.Rigid(func(gtx C) D {
 						if len(p.items) == 0 {
 							return D{}
@@ -278,17 +357,69 @@ func newConfirmOpts(a *session, title, msg string, danger bool, labels []string,
 
 func (c *Confirm) Done() bool { return c.done }
 
-func (c *Confirm) Layout(gtx C) D {
-	th := c.app.th
-	for {
-		ev, ok := gtx.Event(key.Filter{Name: key.NameReturn}, key.Filter{Name: key.NameEnter})
-		if !ok {
-			break
-		}
-		if e, ok := ev.(key.Event); ok && e.State == key.Press {
-			c.accept()
+// handleKeys: Enter accepts, unless another control has the focus (then it
+// presses that one); Tab moves between the controls of the dialog.
+func (c *Confirm) handleKeys(gtx C) {
+	stops := []event.Tag{}
+	if c.typeName != "" {
+		stops = append(stops, &c.typed)
+	}
+	for i := range c.optBtns {
+		stops = append(stops, &c.optBtns[i])
+	}
+	stops = append(stops, &c.cancel, &c.ok)
+	at := -1
+	for i, s := range stops {
+		if gtx.Focused(s) {
+			at = i
 		}
 	}
+	filters := []event.Filter{key.Filter{Name: key.NameTab, Optional: key.ModShift}}
+	if at < 0 || stops[at] == event.Tag(&c.ok) || stops[at] == event.Tag(&c.typed) {
+		filters = append(filters, key.Filter{Name: key.NameReturn}, key.Filter{Name: key.NameEnter})
+	}
+	for {
+		ev, ok := gtx.Event(filters...)
+		if !ok {
+			return
+		}
+		e, ok := ev.(key.Event)
+		if !ok || e.State != key.Press {
+			continue
+		}
+		if e.Name != key.NameTab {
+			c.accept()
+			return
+		}
+		switch {
+		case !e.Modifiers.Contain(key.ModShift):
+			at = (at + 1) % len(stops)
+		case at <= 0:
+			at = len(stops) - 1
+		default:
+			at--
+		}
+		gtx.Execute(key.FocusCmd{Tag: stops[at]})
+	}
+}
+
+// focusRing outlines the control Enter would press.
+func focusRing(gtx C, tag event.Tag, w layout.Widget) D {
+	c := colorNRGBA{}
+	if gtx.Focused(tag) {
+		c = pal.TextBright
+	}
+	return widget.Border{Color: c, CornerRadius: 7, Width: 1.5}.Layout(gtx, func(gtx C) D { return inset(2).Layout(gtx, w) })
+}
+
+func (c *Confirm) Layout(gtx C) D {
+	th := c.app.th
+	if !c.focused && c.typeName == "" {
+		// the focus starts on the main button and Tab stays in the dialog
+		gtx.Execute(key.FocusCmd{Tag: &c.ok})
+		c.focused = true
+	}
+	c.handleKeys(gtx)
 	if c.typeName != "" {
 		if !c.focused {
 			c.typed.SingleLine, c.typed.Submit = true, true
@@ -395,7 +526,9 @@ func (c *Confirm) Layout(gtx C) D {
 							for i := range c.optLabels {
 								i := i
 								ch = append(ch, layout.Rigid(func(gtx C) D {
-									return toggle(gtx, th, &c.optBtns[i], c.optLabels[i], c.opts[i])
+									return focusRing(gtx, &c.optBtns[i], func(gtx C) D {
+										return toggle(gtx, th, &c.optBtns[i], c.optLabels[i], c.opts[i])
+									})
 								}))
 							}
 							return layout.Inset{Top: 12}.Layout(gtx, func(gtx C) D {
@@ -406,7 +539,9 @@ func (c *Confirm) Layout(gtx C) D {
 						layout.Rigid(func(gtx C) D {
 							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 								layout.Flexed(1, layout.Spacer{}.Layout),
-								layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &c.cancel, nil, "Cancel", pal.Text, pal.Hover) }),
+								layout.Rigid(func(gtx C) D {
+									return focusRing(gtx, &c.cancel, func(gtx C) D { return pillButton(gtx, th, &c.cancel, nil, "Cancel", pal.Text, pal.Hover) })
+								}),
 								layout.Rigid(layout.Spacer{Width: 8}.Layout),
 								layout.Rigid(func(gtx C) D {
 									col := pal.Accent
@@ -416,7 +551,7 @@ func (c *Confirm) Layout(gtx C) D {
 									if !c.armed() {
 										col = pal.Border
 									}
-									return button(gtx, th, &c.ok, c.title, col)
+									return focusRing(gtx, &c.ok, func(gtx C) D { return button(gtx, th, &c.ok, c.title, col) })
 								}),
 							)
 						}),

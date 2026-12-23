@@ -6,8 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"gioui.org/io/system"
-
 	"github.com/twoojoo/kubeon/internal/backend"
 )
 
@@ -23,18 +21,22 @@ func (v *ResourceView) enter() {
 		v.helmHistory()
 		return
 	case "v1/namespaces":
-		v.app.ns = r.Cells[0]
-		v.app.openResource("v1/pods")
+		v.app.drillIn(r.Cells[0], navState{page: "v1/pods", gvr: "v1/pods"})
 		return
 	case "apiextensions.k8s.io/v1/customresourcedefinitions":
 		for _, res := range v.app.cluster.Resources() {
 			if res.Name+"."+res.Group == r.Cells[0] {
-				v.app.openResource(res.GVR)
+				v.app.drill(navState{page: res.GVR, gvr: res.GVR})
 				return
 			}
 		}
 	}
 	v.details(tabOverview)
+}
+
+// unsupported tells why a shortcut does nothing here.
+func (v *ResourceView) unsupported(what string) {
+	v.app.flash(what+" is not available for "+titleFor(v.gvr), false)
 }
 
 func (v *ResourceView) details(tab int) {
@@ -50,13 +52,24 @@ func (v *ResourceView) edit() {
 	if !ok {
 		return
 	}
+	if isHelm(v.gvr) {
+		v.app.flash("Helm releases have no manifest to edit", false)
+		return
+	}
+	if !v.app.allowMutation("Edit") {
+		return
+	}
 	v.app.drawer.show(v.gvr, r.ID, tabYAML, true)
 }
 
 func (v *ResourceView) logs(previous bool) {
 	r, ok := v.selected()
 	c := v.app.cluster
-	if !ok || !c.IsLoggable(v.gvr) {
+	if !ok {
+		return
+	}
+	if !c.IsLoggable(v.gvr) {
+		v.unsupported("Logs")
 		return
 	}
 	v.app.dock.openLogs(v.gvr, r.ID, previous)
@@ -64,7 +77,11 @@ func (v *ResourceView) logs(previous bool) {
 
 func (v *ResourceView) shell() {
 	r, ok := v.selected()
-	if !ok || v.gvr != "v1/pods" {
+	if !ok {
+		return
+	}
+	if v.gvr != "v1/pods" {
+		v.unsupported("Shell")
 		return
 	}
 	a := v.app
@@ -112,7 +129,11 @@ func (v *ResourceView) shell() {
 func (v *ResourceView) scale() {
 	r, ok := v.selected()
 	c := v.app.cluster
-	if !ok || !c.CanScale(v.gvr) {
+	if !ok {
+		return
+	}
+	if !c.CanScale(v.gvr) {
+		v.unsupported("Scale")
 		return
 	}
 	a, gvr, path := v.app, v.gvr, r.ID
@@ -146,13 +167,18 @@ func (v *ResourceView) scale() {
 						return c.Scale(gvr, path, int32(n))
 					})
 				}
-				if a.protected() {
+				if int32(n) == int32(cur) {
+					a.flash(fmt.Sprintf("%s already has %d replicas", path, n), false)
+					return
+				}
+				if a.protected() || n == 0 { // 0 stops the workload
 					a.openOverlay(a.guard(newConfirm(a, "Scale", fmt.Sprintf("Scale %s from %d to %d replicas?", path, cur, n), true, func(bool) { run() }), path))
 					return
 				}
 				run()
 			})
-			p.editor.SetText(strconv.Itoa(int(cur)))
+			p.prefill(strconv.Itoa(int(cur)))
+			p.editor.Filter, p.hint, p.okLabel, p.icon = "0123456789", "Number of replicas", "Scale", icScale
 			a.openOverlay(p)
 		})
 	}()
@@ -167,6 +193,7 @@ func (v *ResourceView) restart() {
 func (v *ResourceView) restartID(path string) {
 	c := v.app.cluster
 	if !c.CanRestart(v.gvr) {
+		v.unsupported("Restart")
 		return
 	}
 	a, gvr := v.app, v.gvr
@@ -190,6 +217,7 @@ func (v *ResourceView) confirmDeleteID(id string) {
 		return
 	}
 	if isHelm(v.gvr) || !v.app.cluster.CanVerb(v.gvr, "delete") {
+		v.unsupported("Delete")
 		return
 	}
 	a, gvr, path, c := v.app, v.gvr, id, v.app.cluster
@@ -205,8 +233,8 @@ func (a *session) pickNamespace() {
 	if a.cluster == nil {
 		return
 	}
-	a.refreshNamespaces()
-	items := append([]string{"All namespaces"}, a.namespaces...)
+	list := func() []string { return append([]string{"All namespaces"}, a.namespaces...) }
+	items := list()
 	p := newPicker(a, "Namespace", items, false, func(s string) {
 		if s == "All namespaces" {
 			s = ""
@@ -215,9 +243,15 @@ func (a *session) pickNamespace() {
 	})
 	p.icon = icNamespace
 	a.openOverlay(p)
+	a.refreshNamespaces(func(error) { // namespaces created since show up in place
+		if fresh := list(); !slices.Equal(fresh, items) {
+			p.setItems(fresh)
+		}
+	})
 }
 
 func (a *session) pickContext() {
+	a.reloadContexts()
 	// open clusters first
 	var items []string
 	for _, s := range a.sessions {
@@ -242,6 +276,7 @@ func (a *session) openPalette(prefill string) {
 	if a.cluster == nil {
 		return
 	}
+	a.reloadContexts()
 	var items []string
 	seen := map[string]bool{}
 	for _, sec := range sections {
@@ -269,7 +304,12 @@ func (a *session) openPalette(prefill string) {
 			return false
 		}
 		switch f[0] {
-		case "ns", "namespace", "ctx", "context", "q", "quit", "pf", "portforwards", "bm", "bookmarks", "bookmark", "theme", "settings", "prefs", "preferences", "tab", "notify", "notifications", "events", "ai", "assistant", "chat", "xray", "helm", "charts", "releases":
+		case "ns", "namespace":
+			// a partial name selects the first match instead
+			return len(f) == 1 || a.knownNamespace(nsArg(f[1])) || len(a.namespaces) == 0
+		case "ctx", "context":
+			return len(f) == 1 || f[1] == "close" || slices.Contains(a.contexts, f[1])
+		case "?", "help", "keys", "shortcuts", "q", "quit", "pf", "portforwards", "bm", "bookmarks", "bookmark", "theme", "settings", "prefs", "preferences", "tab", "notify", "notifications", "events", "ai", "assistant", "chat", "xray", "helm", "charts", "releases":
 			return true
 		}
 		_, ok := a.cluster.LookupAlias(f[0])
@@ -295,7 +335,7 @@ func (a *session) runCommand(cmd string) {
 			a.pickNamespace()
 			return
 		}
-		a.setNamespace(nsArg(f[1]))
+		a.withNamespace(nsArg(f[1]), a.setNamespace)
 		return
 	case "ctx", "context":
 		if len(f) == 1 {
@@ -365,10 +405,11 @@ func (a *session) runCommand(cmd string) {
 	case "helm", "charts", "releases":
 		a.openResource(backend.HelmGVR)
 		return
+	case "?", "help", "keys", "shortcuts":
+		a.openOverlay(newHelpPanel(a))
+		return
 	case "q", "quit":
-		if a.w != nil {
-			a.w.Perform(system.ActionClose)
-		}
+		a.requestClose()
 		return
 	}
 	gvr, ok := a.cluster.LookupAlias(f[0])
@@ -377,9 +418,37 @@ func (a *session) runCommand(cmd string) {
 		return
 	}
 	if len(f) > 1 {
-		a.ns = nsArg(f[1])
+		a.withNamespace(nsArg(f[1]), func(ns string) {
+			a.ns = ns
+			a.openResource(gvr)
+		})
+		return
 	}
 	a.openResource(gvr)
+}
+
+// knownNamespace reports whether ns is in the list ("" = all namespaces).
+func (a *session) knownNamespace(ns string) bool {
+	return ns == "" || slices.Contains(a.namespaces, ns)
+}
+
+// withNamespace runs fn if ns exists. The list may be old, or not readable
+// at all with the user's permissions: it is read again before refusing.
+func (a *session) withNamespace(ns string, fn func(string)) {
+	if a.knownNamespace(ns) {
+		fn(ns)
+		return
+	}
+	c := a.cluster
+	a.refreshNamespaces(func(err error) {
+		switch {
+		case a.stale(c):
+		case err == nil && !a.knownNamespace(ns):
+			a.flash(fmt.Sprintf("namespace %q not found", ns), true)
+		default:
+			fn(ns)
+		}
+	})
 }
 
 func canForward(gvr string) bool {
@@ -404,7 +473,11 @@ func (a *session) stale(c *backend.Cluster) bool {
 // portForward asks for "local:remote" and opens a tunnel.
 func (v *ResourceView) portForward() {
 	r, ok := v.selected()
-	if !ok || !canForward(v.gvr) {
+	if !ok {
+		return
+	}
+	if !canForward(v.gvr) {
+		v.unsupported("Port-forward")
 		return
 	}
 	a, c, gvr, path := v.app, v.app.cluster, v.gvr, r.ID
@@ -457,7 +530,11 @@ func (v *ResourceView) portForward() {
 					}()
 				})
 			})
-			p.exact = func(s string) bool { return strings.Contains(s, ":") }
+			p.exact = func(s string) bool {
+				// a bare number is a remote port, unless it names a listed one
+				n, err := strconv.Atoi(s)
+				return strings.Contains(s, ":") || err == nil && n > 0 && !slices.Contains(ports, n)
+			}
 			a.openOverlay(p)
 		})
 	}()
@@ -546,6 +623,9 @@ func lastLine(s string) string {
 func (v *ResourceView) xray() {
 	r, ok := v.selected()
 	if !backend.CanXRay(v.gvr) {
+		if ok {
+			v.unsupported("XRay")
+		}
 		return
 	}
 	focus := ""

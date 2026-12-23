@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -96,6 +98,7 @@ func (o *OverviewView) Layout(gtx C) D {
 				layout.Rigid(func(gtx C) D { return badge(gtx, th, "namespace: "+nsLabel(o.ns), pal.Text, pal.Panel) }),
 			)
 		},
+		func(gtx C) D { return o.unreadable(gtx, d) },
 		func(gtx C) D { return o.cards(gtx, d) },
 		func(gtx C) D { return o.capacity(gtx, d) },
 		func(gtx C) D { return o.phases(gtx, d) },
@@ -108,6 +111,10 @@ func (o *OverviewView) Layout(gtx C) D {
 		},
 	}
 	n := len(sections) + len(d.Warnings)
+	if len(d.Errors) == 0 {
+		sections = slices.Delete(sections, 1, 2)
+		n--
+	}
 	return inset(20).Layout(gtx, func(gtx C) D {
 		return material.List(th, &o.list).Layout(gtx, n, func(gtx C, i int) D {
 			if i < len(sections) {
@@ -158,8 +165,37 @@ func cardBody(gtx C, th *material.Theme, cl *widget.Clickable, ic *widget.Icon, 
 	}(gtx)
 }
 
+// unreadable names the lists that could not be read, with the reason.
+func (o *OverviewView) unreadable(gtx C, d *backend.Overview) D {
+	what := slices.Sorted(maps.Keys(d.Errors))
+	var b strings.Builder
+	for i, k := range what {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("Cannot list " + k + ": " + d.Errors[k].Error())
+	}
+	return rborder(gtx, withAlpha(pal.Warn, 0x80), pal.Panel, 10, func(gtx C) D {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return inset(12).Layout(gtx, func(gtx C) D {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx C) D { return mdi(gtx, icLock, pal.Warn, 18) }),
+				layout.Rigid(layout.Spacer{Width: 10}.Layout),
+				layout.Flexed(1, func(gtx C) D { return o.app.selText(gtx, "ovwerr", fontSans, 12, pal.Text, b.String(), 0) }),
+			)
+		})
+	})
+}
+
 func (o *OverviewView) cards(gtx C, d *backend.Overview) D {
 	th := o.app.th
+	// an unreadable list is unknown, not empty
+	val := func(what, v, sub string, c colorNRGBA) (string, string, colorNRGBA) {
+		if d.Errors[what] != nil {
+			return "—", "not readable", pal.Warn
+		}
+		return v, sub, c
+	}
 	nodeC := pal.Ok
 	if d.NodesReady < d.Nodes {
 		nodeC = pal.Warn
@@ -182,16 +218,20 @@ func (o *OverviewView) cards(gtx C, d *backend.Overview) D {
 	}
 	items := []layout.Widget{
 		func(gtx C) D {
-			return card(gtx, th, &o.cards4[0], icNode, "NODES", fmt.Sprintf("%d / %d", d.NodesReady, d.Nodes), "ready", nodeC)
+			v, sub, c := val("nodes", fmt.Sprintf("%d / %d", d.NodesReady, d.Nodes), "ready", nodeC)
+			return card(gtx, th, &o.cards4[0], icNode, "NODES", v, sub, c)
 		},
 		func(gtx C) D {
-			return card(gtx, th, &o.cards4[1], icPod, "PODS", itoa(d.Pods), fmt.Sprintf("%d failing", bad), podC)
+			v, sub, c := val("pods", itoa(d.Pods), fmt.Sprintf("%d failing", bad), podC)
+			return card(gtx, th, &o.cards4[1], icPod, "PODS", v, sub, c)
 		},
 		func(gtx C) D {
-			return card(gtx, th, &o.cards4[2], icDeploy, "DEPLOYMENTS", itoa(d.Deployments), fmt.Sprintf("%d unavailable", d.DeploymentsBad), depC)
+			v, sub, c := val("deployments", itoa(d.Deployments), fmt.Sprintf("%d unavailable", d.DeploymentsBad), depC)
+			return card(gtx, th, &o.cards4[2], icDeploy, "DEPLOYMENTS", v, sub, c)
 		},
 		func(gtx C) D {
-			return card(gtx, th, &o.cards4[3], icNamespace, "NAMESPACES", itoa(d.Namespaces), "total", pal.Info)
+			v, sub, c := val("namespaces", itoa(d.Namespaces), "total", pal.Info)
+			return card(gtx, th, &o.cards4[3], icNamespace, "NAMESPACES", v, sub, c)
 		},
 	}
 	var ch []layout.FlexChild

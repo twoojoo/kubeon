@@ -50,12 +50,13 @@ func (a *session) followLink(l *backend.Link) {
 	if l == nil || l.GVR == "" {
 		return
 	}
+	ns := a.ns
 	if a.cluster.IsNamespaced(l.GVR) {
 		if i := strings.IndexByte(l.Path, '/'); i > 0 {
-			a.ns = l.Path[:i]
+			ns = l.Path[:i]
 		}
 	}
-	a.drill(navState{page: l.GVR, gvr: l.GVR, selID: l.Path})
+	a.drillIn(ns, navState{page: l.GVR, gvr: l.GVR, selID: l.Path})
 	a.drawer.show(l.GVR, l.Path, tabOverview, false)
 }
 

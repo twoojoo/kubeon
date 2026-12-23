@@ -42,6 +42,7 @@ type ResourceView struct {
 	list    widget.List
 	sel     int
 	selID   string
+	near    int // row of the last selection, for when it disappears
 	widths  []int
 	kinds   []cellKind // per column, with widths
 	widthOf struct {
@@ -59,10 +60,11 @@ type ResourceView struct {
 
 	filter     widget.Editor
 	lastFilter string
+	filteredAt time.Time // last filter change
 	wide       bool
 
-	cordonBtn, drainBtn, xrayBtn, decodeBtn, valuesBtn, historyBtn, rollbackBtn, backBtn      widget.Clickable
-	clearBtn, pfBtn, nsBtn, logsBtn, shellBtn, yamlBtn, descBtn, delBtn, scaleBtn, restartBtn widget.Clickable
+	cordonBtn, drainBtn, xrayBtn, decodeBtn, valuesBtn, historyBtn, rollbackBtn, backBtn, moreBtn widget.Clickable
+	clearBtn, pfBtn, nsBtn, logsBtn, shellBtn, yamlBtn, descBtn, delBtn, scaleBtn, restartBtn     widget.Clickable
 }
 
 func newResourceView(a *session) *ResourceView {
@@ -84,7 +86,7 @@ func (v *ResourceView) openPath(gvr, ns, path string) {
 	if path != "" {
 		v.title += "  ·  " + path
 	}
-	v.snap, v.sel, v.selID = nil, -1, ""
+	v.snap, v.sel, v.selID, v.near = nil, -1, "", 0
 	v.widths = nil
 	v.list.Position = layout.Position{}
 	v.startWatch()
@@ -106,6 +108,23 @@ func (v *ResourceView) startWatch() {
 		tw.SetFilter(f)
 	}
 	tw.SetWide(v.wide)
+	if o, ok := v.app.sorts[v.gvr]; ok {
+		tw.SetSortOrder(o.col, o.asc)
+	}
+}
+
+// sortOrder is the order the user chose for the tables of a resource.
+type sortOrder struct {
+	col string
+	asc bool
+}
+
+// sortBy sorts on a column, or flips its direction; the choice holds for
+// this resource until the app is closed.
+func (v *ResourceView) sortBy(col string) {
+	if v.watch != nil {
+		v.app.sorts[v.gvr] = sortOrder{col, v.watch.SetSort(col)}
+	}
 }
 
 // pause stops the watch but keeps what is shown (the cluster left the screen).
@@ -125,10 +144,7 @@ func (v *ResourceView) resume() {
 	v.startWatch()
 	v.widthOf.seq = 0 // snapshot numbers start over
 	if old != nil && old.SortCol != "" {
-		v.watch.SetSort(old.SortCol)
-		if !old.SortAsc {
-			v.watch.SetSort(old.SortCol)
-		}
+		v.watch.SetSortOrder(old.SortCol, old.SortAsc)
 	}
 }
 
@@ -164,22 +180,46 @@ func (v *ResourceView) onSnapshot(s *backend.Snapshot) {
 		return // a resumed watch: keep the rows until it has loaded
 	}
 	v.snap = s
+	if s.Loading {
+		return
+	}
+	if s.Err != nil && len(s.Rows) == 0 { // unknown, not empty: selID is kept
+		v.sel = -1
+		return
+	}
+	d := v.app.drawer
+	shown := d.open && d.gvr == v.gvr // the drawer is about a row of this table
 	// keep selection on the same object across updates
 	if v.selID != "" {
-		v.sel = -1
 		for i := range s.Rows {
 			if s.Rows[i].ID == v.selID {
-				v.sel = i
-				break
+				v.sel, v.near = i, i
+				if shown && d.path == v.selID {
+					d.gone = false
+					d.rowChanged(s.Rows[i], s.Columns)
+				}
+				return
 			}
 		}
 	}
-	if v.sel < 0 && len(s.Rows) > 0 {
-		v.sel = 0
-		v.selID = s.Rows[0].ID
+	filtering := v.lastFilter != "" || time.Since(v.filteredAt) < 2*time.Second
+	if shown && v.selID != "" && d.path == v.selID && !filtering {
+		// the object on display is gone: select nothing, so that no
+		// shortcut acts on another object while its details are on screen
+		v.sel, d.gone = -1, true
+		return
 	}
-	if v.sel >= len(s.Rows) {
-		v.sel = len(s.Rows) - 1
+	// else the row that took its place, or the first match of a new filter
+	v.sel = min(v.near, len(s.Rows)-1)
+	if time.Since(v.filteredAt) < 2*time.Second {
+		v.sel = min(0, len(s.Rows)-1)
+	}
+	if v.sel < 0 {
+		return
+	}
+	v.near, v.selID = v.sel, s.Rows[v.sel].ID
+	if shown {
+		d.follow(v.gvr, v.selID)
 	}
 }
 
@@ -195,7 +235,7 @@ func (v *ResourceView) setSel(i int) {
 		return
 	}
 	i = max(0, min(i, len(v.snap.Rows)-1))
-	v.sel, v.selID = i, v.snap.Rows[i].ID
+	v.sel, v.near, v.selID = i, i, v.snap.Rows[i].ID
 	v.ensureVisible()
 	if v.app.drawer.open {
 		v.app.drawer.follow(v.gvr, v.selID)
@@ -204,7 +244,7 @@ func (v *ResourceView) setSel(i int) {
 
 func (v *ResourceView) move(d int) {
 	if v.sel < 0 {
-		v.setSel(0)
+		v.setSel(v.near)
 		return
 	}
 	v.setSel(v.sel + d)
@@ -227,12 +267,20 @@ func (v *ResourceView) ensureVisible() {
 	}
 }
 
+// presetFilter sets the filter of a view about to be opened.
+func (v *ResourceView) presetFilter(q string) {
+	if v.filter.Text() != q {
+		v.filter.SetText(q)
+	}
+	v.lastFilter = strings.TrimSpace(q)
+}
+
 func (v *ResourceView) applyFilter() {
 	q := strings.TrimSpace(v.filter.Text())
 	if q == v.lastFilter {
 		return
 	}
-	v.lastFilter = q
+	v.lastFilter, v.filteredAt = q, time.Now()
 	if v.watch != nil {
 		v.watch.SetFilter(q)
 	}
@@ -340,7 +388,7 @@ func (v *ResourceView) layoutToolbar(gtx C) D {
 							if len(v.app.navStack) == 0 {
 								return D{}
 							}
-							return layout.Inset{Right: 6}.Layout(gtx, func(gtx C) D { return iconOnly(gtx, &v.backBtn, icBack, 18) })
+							return layout.Inset{Right: 6}.Layout(gtx, func(gtx C) D { return v.app.tipIcon(gtx, &v.backBtn, icBack, 18, "Back  (Esc)") })
 						}),
 						layout.Rigid(func(gtx C) D {
 							return rbg(gtx, withAlpha(pal.Accent, 0x30), 7, func(gtx C) D {
@@ -402,7 +450,7 @@ func (v *ResourceView) layoutToolbar(gtx C) D {
 
 // layoutActions is the contextual action bar for the selected object.
 func (v *ResourceView) layoutActions(gtx C) D {
-	if len(v.markedIDs()) > 1 {
+	if len(v.markedIDs()) > 0 { // buttons and shortcuts act on the marked rows
 		return v.layoutBulkBar(gtx)
 	}
 	row, ok := v.selected()
@@ -412,35 +460,30 @@ func (v *ResourceView) layoutActions(gtx C) D {
 	th := v.app.th
 	c := v.app.cluster
 	items := []layout.FlexChild{
-		layout.Rigid(func(gtx C) D {
+		// the buttons come first: the name takes what is left
+		layout.Flexed(1, func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx C) D { return dot(gtx, stateColor(row.State), 8) }),
 				layout.Rigid(layout.Spacer{Width: 8}.Layout),
-				layout.Rigid(func(gtx C) D {
-					gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(360))
-					return lbl(gtx, th, fontSans, 13, pal.TextBright, row.ID)
-				}),
+				layout.Rigid(func(gtx C) D { return v.app.tipLbl(gtx, "action-row", fontSans, 13, pal.TextBright, row.ID) }),
 			)
 		}),
-		layout.Flexed(1, layout.Spacer{}.Layout),
+	}
+	type actionBtn struct {
+		cl     *widget.Clickable
+		ic     *widget.Icon
+		txt    string
+		danger bool
+	}
+	var btns []actionBtn
+	if v.moreBtn.Clicked(gtx) {
+		v.openContextMenu(v.app.pointer)
 	}
 	compact := gtx.Constraints.Max.X < gtx.Dp(900)
 	add := func(cl *widget.Clickable, ic *widget.Icon, txt string, show bool, danger bool) {
-		if !show {
-			return
+		if show {
+			btns = append(btns, actionBtn{cl, ic, txt, danger})
 		}
-		if compact {
-			txt = ""
-		}
-		fg := pal.Text
-		if danger {
-			fg = pal.Err
-		}
-		items = append(items, layout.Rigid(func(gtx C) D {
-			return layout.Inset{Left: 4}.Layout(gtx, func(gtx C) D {
-				return pillButton(gtx, th, cl, ic, txt, fg, colorNRGBA{})
-			})
-		}))
 	}
 	isPod := v.gvr == "v1/pods"
 	helm := isHelm(v.gvr)
@@ -471,6 +514,26 @@ func (v *ResourceView) layoutActions(gtx C) D {
 		delTxt = "Uninstall"
 	}
 	add(&v.delBtn, icDelete, delTxt, rw && (v.gvr == backend.HelmGVR || (!helm && v.app.cluster.CanVerb(v.gvr, "delete"))), true)
+	if room := max(2, (gtx.Constraints.Max.X-gtx.Dp(120))/gtx.Dp(38)); compact && len(btns) > room {
+		// too narrow for all: the last one (delete) stays, the others that
+		// don't fit are in the menu
+		last := btns[len(btns)-1]
+		btns = append(btns[:room-2:room-2], last, actionBtn{&v.moreBtn, icMore, "More actions", false})
+	}
+	for _, b := range btns {
+		fg := pal.Text
+		if b.danger {
+			fg = pal.Err
+		}
+		items = append(items, layout.Rigid(func(gtx C) D {
+			return layout.Inset{Left: 4}.Layout(gtx, func(gtx C) D {
+				if compact {
+					return v.app.tipPill(gtx, b.cl, b.ic, b.txt, fg, colorNRGBA{})
+				}
+				return pillButton(gtx, th, b.cl, b.ic, b.txt, fg, colorNRGBA{})
+			})
+		}))
+	}
 	return bg(gtx, pal.Header, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Inset{Left: 16, Right: 10, Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
@@ -506,7 +569,7 @@ func (v *ResourceView) layoutFilter(gtx C) D {
 					if v.filter.Len() == 0 {
 						return D{}
 					}
-					return iconOnly(gtx, &v.clearBtn, icClose, 12)
+					return v.app.tipIcon(gtx, &v.clearBtn, icClose, 12, "Clear the filter")
 				}),
 			)
 		})
@@ -657,8 +720,8 @@ func (v *ResourceView) layoutHeader(gtx C, s *backend.Snapshot) D {
 		}
 		w := v.widths[i]
 		cl := &v.headerClicks[i]
-		if cl.Clicked(gtx) && v.watch != nil {
-			v.watch.SetSort(c.Name)
+		if cl.Clicked(gtx) {
+			v.sortBy(c.Name)
 		}
 		name := c.Name
 		sorted := s.SortCol == c.Name
@@ -738,6 +801,9 @@ func (v *ResourceView) layoutRows(gtx C, s *backend.Snapshot) D {
 			v.openContextMenu(v.app.pointer)
 			continue
 		case pe.Modifiers.Contain(key.ModShortcut):
+			if r, ok := v.selected(); ok && len(v.markedIDs()) == 0 && v.sel != idx {
+				v.mark(r.ID, true) // the current row is part of the selection
+			}
 			v.setSel(idx)
 			v.toggleMark(s.Rows[idx].ID)
 			continue

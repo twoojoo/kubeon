@@ -29,6 +29,10 @@ type Overview struct {
 	MemRequests       int64
 	MemUsage          int64
 	Warnings          []EventInfo
+
+	// Errors tells which lists could not be read (nodes, namespaces, pods,
+	// deployments, events): their numbers are unknown, not zero.
+	Errors map[string]error
 }
 
 // EventInfo is a warning event.
@@ -38,10 +42,16 @@ type EventInfo struct {
 	Last                               time.Time
 }
 
+// listTyped is listTypedErr for callers that treat "can't list" as "none".
 func listTyped[T any](c *Cluster, gvr *client.GVR, ns string) []T {
+	out, _ := listTypedErr[T](c, gvr, ns)
+	return out
+}
+
+func listTypedErr[T any](c *Cluster, gvr *client.GVR, ns string) ([]T, error) {
 	oo, err := c.factory.List(gvr, ns, true, labels.Everything())
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	out := make([]T, 0, len(oo))
 	for _, o := range oo {
@@ -54,17 +64,26 @@ func listTyped[T any](c *Cluster, gvr *client.GVR, ns string) []T {
 			out = append(out, t)
 		}
 	}
+	return out, nil
+}
+
+// overviewList lists for the dashboard, noting what could not be read.
+func overviewList[T any](c *Cluster, o *Overview, what string, gvr *client.GVR, ns string) []T {
+	out, err := listTypedErr[T](c, gvr, ns)
+	if err != nil {
+		o.Errors[what] = err
+	}
 	return out
 }
 
 // Overview computes the dashboard for namespace ns ("" = all).
 func (c *Cluster) Overview(ns string) Overview {
-	o := Overview{PodPhases: map[string]int{}, CPUUsage: -1, MemUsage: -1}
+	o := Overview{PodPhases: map[string]int{}, CPUUsage: -1, MemUsage: -1, Errors: map[string]error{}}
 	pns := ns
 	if pns == "" {
 		pns = client.BlankNamespace
 	}
-	for _, n := range listTyped[v1.Node](c, client.NodeGVR, client.ClusterScope) {
+	for _, n := range overviewList[v1.Node](c, &o, "nodes", client.NodeGVR, client.ClusterScope) {
 		o.Nodes++
 		for _, cond := range n.Status.Conditions {
 			if cond.Type == v1.NodeReady && cond.Status == v1.ConditionTrue {
@@ -74,8 +93,8 @@ func (c *Cluster) Overview(ns string) Overview {
 		o.CPUCapacity += n.Status.Allocatable.Cpu().MilliValue()
 		o.MemCapacity += n.Status.Allocatable.Memory().Value()
 	}
-	o.Namespaces = len(listTyped[v1.Namespace](c, client.NsGVR, client.ClusterScope))
-	for _, p := range listTyped[v1.Pod](c, client.PodGVR, pns) {
+	o.Namespaces = len(overviewList[v1.Namespace](c, &o, "namespaces", client.NsGVR, client.ClusterScope))
+	for _, p := range overviewList[v1.Pod](c, &o, "pods", client.PodGVR, pns) {
 		o.Pods++
 		o.PodPhases[podPhase(&p)]++
 		if p.Status.Phase == v1.PodSucceeded || p.Status.Phase == v1.PodFailed {
@@ -90,7 +109,7 @@ func (c *Cluster) Overview(ns string) Overview {
 			}
 		}
 	}
-	for _, d := range listTyped[unstructured.Unstructured](c, client.DpGVR, pns) {
+	for _, d := range overviewList[unstructured.Unstructured](c, &o, "deployments", client.DpGVR, pns) {
 		o.Deployments++
 		want, _, _ := unstructured.NestedInt64(d.Object, "spec", "replicas")
 		avail, _, _ := unstructured.NestedInt64(d.Object, "status", "availableReplicas")
@@ -98,7 +117,7 @@ func (c *Cluster) Overview(ns string) Overview {
 			o.DeploymentsBad++
 		}
 	}
-	for _, e := range listTyped[v1.Event](c, client.NewGVR("v1/events"), pns) {
+	for _, e := range overviewList[v1.Event](c, &o, "events", client.NewGVR("v1/events"), pns) {
 		if e.Type != v1.EventTypeWarning {
 			continue
 		}
