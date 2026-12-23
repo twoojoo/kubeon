@@ -172,7 +172,7 @@ func (s *Sidebar) click(key string) *widget.Clickable {
 
 // Layout draws the sidebar.
 func (s *Sidebar) Layout(gtx C) D {
-	w := gtx.Dp(240)
+	w := s.app.panels.sidePx
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
 	fill(gtx, pal.Sidebar)

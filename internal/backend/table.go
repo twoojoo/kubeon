@@ -189,16 +189,27 @@ func (t *TableWatch) SetFilter(q string) {
 	}
 }
 
-// SetSort sets sort column; toggles direction when same column.
-func (t *TableWatch) SetSort(col string) {
+// SetSortOrder sorts on a column in the given direction.
+func (t *TableWatch) SetSortOrder(col string, asc bool) {
+	t.mx.Lock()
+	t.sortCol, t.sortAsc = col, asc
+	t.mx.Unlock()
+	t.trigger()
+}
+
+// SetSort sets sort column; toggles direction when same column. It returns
+// the direction.
+func (t *TableWatch) SetSort(col string) (asc bool) {
 	t.mx.Lock()
 	if t.sortCol == col {
 		t.sortAsc = !t.sortAsc
 	} else {
 		t.sortCol, t.sortAsc = col, true
 	}
+	asc = t.sortAsc
 	t.mx.Unlock()
 	t.trigger()
+	return asc
 }
 
 // SetWide toggles wide columns.

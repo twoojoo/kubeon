@@ -333,7 +333,7 @@ func (p *AIPanel) Layout(gtx C) D {
 		}
 	}
 
-	w := gtx.Dp(420)
+	w := p.app.panels.aiPx
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
 	fill(gtx, pal.Sidebar)
@@ -380,9 +380,9 @@ func (p *AIPanel) layoutHeader(gtx C) D {
 					}),
 				)
 			}),
-			layout.Rigid(func(gtx C) D { return iconOnly(gtx, &p.newBtn, icNewChat, 16) }),
-			layout.Rigid(func(gtx C) D { return iconOnly(gtx, &p.setBtn, icSettings, 16) }),
-			layout.Rigid(func(gtx C) D { return iconOnly(gtx, &p.closeBtn, icClose, 16) }),
+			layout.Rigid(func(gtx C) D { return p.app.tipIcon(gtx, &p.newBtn, icNewChat, 16, "New chat") }),
+			layout.Rigid(func(gtx C) D { return p.app.tipIcon(gtx, &p.setBtn, icSettings, 16, "Assistant settings") }),
+			layout.Rigid(func(gtx C) D { return p.app.tipIcon(gtx, &p.closeBtn, icClose, 16, "Close") }),
 		)
 	})
 }
@@ -452,7 +452,7 @@ func (p *AIPanel) layoutItem(gtx C, it *chatItem) D {
 				if p.running && p.cur == it {
 					return D{}
 				}
-				return layout.W.Layout(gtx, func(gtx C) D { return iconOnly(gtx, &it.copyBtn, icCopyText, 12) })
+				return layout.W.Layout(gtx, func(gtx C) D { return p.app.tipIcon(gtx, &it.copyBtn, icCopyText, 12, "Copy") })
 			}),
 		)
 	case chatTool:
@@ -678,13 +678,13 @@ func (p *AIPanel) layoutInput(gtx C) D {
 							layout.Rigid(layout.Spacer{Width: 6}.Layout),
 							layout.Rigid(func(gtx C) D {
 								if p.running {
-									return pillButton(gtx, th, &p.stopBtn, icStop, "", pal.TextBright, pal.Err)
+									return p.app.tipPill(gtx, &p.stopBtn, icStop, "Stop", pal.TextBright, pal.Err)
 								}
 								c := pal.Accent
 								if strings.TrimSpace(p.input.Text()) == "" {
 									c = pal.Hover
 								}
-								return pillButton(gtx, th, &p.sendBtn, icSend, "", pal.TextBright, c)
+								return p.app.tipPill(gtx, &p.sendBtn, icSend, "Send  (Enter)", pal.TextBright, c)
 							}),
 						)
 					})
@@ -855,7 +855,7 @@ func (s *AISettings) Layout(gtx C) D {
 					return iconText(gtx, th, icSettings, 16, pal.TextBright, "Assistant settings")
 				}),
 				layout.Rigid(layout.Spacer{Height: 14}.Layout),
-				layout.Rigid(func(gtx C) D {
+				scrollBody(th, &s.list, func(gtx C) D {
 					return layout.Flex{}.Layout(gtx,
 						// provider list
 						layout.Rigid(func(gtx C) D {

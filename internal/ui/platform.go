@@ -10,6 +10,9 @@ const AppName = "Kubeon"
 // our titlebar (macOS traffic lights, see third_party/_gio-patches).
 var nativeWindowControls = runtime.GOOS == "darwin"
 
+// shiftSlashIsHelp: Windows names the key, not the character it types.
+var shiftSlashIsHelp = runtime.GOOS == "windows"
+
 // trafficLightsWidth is the titlebar space left free for the macOS buttons.
 const trafficLightsWidth = 78
 

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -413,6 +415,9 @@ func formatOverview(o backend.Overview, ns string) string {
 	}
 	fmt.Fprintf(&b, "Namespace scope: %s\nNodes: %d/%d ready\nNamespaces: %d\nPods: %d %v\nDeployments: %d (%d unavailable)\n",
 		ns, o.NodesReady, o.Nodes, o.Namespaces, o.Pods, o.PodPhases, o.Deployments, o.DeploymentsBad)
+	for _, what := range slices.Sorted(maps.Keys(o.Errors)) {
+		fmt.Fprintf(&b, "Could not list %s (its numbers above are unknown, not zero): %v\n", what, o.Errors[what])
+	}
 	fmt.Fprintf(&b, "CPU requests: %dm of %dm allocatable\nMemory requests: %dMi of %dMi allocatable\n",
 		o.CPURequests, o.CPUCapacity, o.MemRequests>>20, o.MemCapacity>>20)
 	if o.CPUUsage >= 0 {

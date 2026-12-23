@@ -4,6 +4,7 @@ import (
 	"image"
 
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -32,6 +33,10 @@ type Dock struct {
 	minBtn  widget.Clickable
 	hidden  bool
 
+	bar      layout.List // tabs, scrolled when they don't fit
+	wheelTag int
+	reveal   bool // scroll the bar to the active tab
+
 	dragTag  int
 	dragging bool
 	grabY    float32 // pointer offset inside the grip at press
@@ -44,7 +49,7 @@ func newDock(a *session) *Dock { return &Dock{app: a} }
 func (d *Dock) add(t dockTab) {
 	d.tabs = append(d.tabs, t)
 	d.active = len(d.tabs) - 1
-	d.hidden = false
+	d.hidden, d.reveal = false, true
 }
 
 func (d *Dock) closeTab(i int) {
@@ -82,7 +87,33 @@ func (d *Dock) focused(gtx C) bool {
 	return d.tabs[d.active].Focused(gtx)
 }
 
+// shellFocused reports whether a pod shell has the keyboard.
+func (d *Dock) shellFocused(gtx C) bool {
+	if d.hidden || d.active < 0 || d.active >= len(d.tabs) {
+		return false
+	}
+	t, ok := d.tabs[d.active].(*Terminal)
+	return ok && t.Focused(gtx)
+}
+
+// focusActive gives the keyboard to the visible shell; other tabs give it
+// back to the table.
+func (d *Dock) focusActive(gtx C) {
+	if t, ok := d.tabs[d.active].(*Terminal); ok && !d.hidden {
+		gtx.Execute(key.FocusCmd{Tag: &t.tag})
+		return
+	}
+	gtx.Execute(key.FocusCmd{})
+}
+
+// openLogs shows the logs of an object, in the tab that already has them if any.
 func (d *Dock) openLogs(gvr, path string, previous bool) {
+	for i, t := range d.tabs {
+		if l, ok := t.(*LogView); ok && l.gvr == gvr && l.path == path && l.previous == previous && !l.ended() {
+			d.active, d.hidden, d.reveal = i, false, true
+			return
+		}
+	}
 	d.add(newLogView(d.app, gvr, path, previous))
 }
 
@@ -102,6 +133,7 @@ func (d *Dock) Layout(gtx C) D {
 	for i := range d.tabs {
 		if d.tabBtn[i].Clicked(gtx) {
 			d.active, d.hidden = i, false
+			d.focusActive(gtx)
 		}
 	}
 	for i := range d.tabs {
@@ -115,6 +147,7 @@ func (d *Dock) Layout(gtx C) D {
 	}
 	if d.minBtn.Clicked(gtx) {
 		d.hidden = !d.hidden
+		d.focusActive(gtx)
 	}
 
 	maxH := gtx.Constraints.Max.Y
@@ -143,6 +176,28 @@ func (d *Dock) Layout(gtx C) D {
 			return d.tabs[d.active].Layout(gtx)
 		}),
 	)
+}
+
+// scrollBar moves the tab bar: the wheel (vertical too) scrolls it, and a tab
+// that was just activated comes into view.
+func (d *Dock) scrollBar(gtx C) {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &d.wheelTag, Kinds: pointer.Scroll, ScrollY: pointer.ScrollRange{Min: -1e6, Max: 1e6}})
+		if !ok {
+			break
+		}
+		if pe, ok := ev.(pointer.Event); ok && len(d.tabs) > 0 {
+			p := &d.bar.Position
+			p.Offset += int(pe.Scroll.Y)
+			p.BeforeEnd = true
+		}
+	}
+	p := &d.bar.Position
+	if d.reveal && (d.active <= p.First || d.active >= p.First+p.Count-1) {
+		// fully visible only if the bar starts from it, or it all fits
+		p.First, p.Offset, p.BeforeEnd = d.active, 0, true
+	}
+	d.reveal = false
 }
 
 // drag resizes the dock from its top-edge grip. Pointer positions are
@@ -182,55 +237,56 @@ func (d *Dock) layoutBar(gtx C, barH int) D {
 	fillRect(gtx, pal.Header, image.Rectangle{Max: sz})
 	fillRect(gtx, pal.Border, image.Rect(0, 0, sz.X, gtx.Dp(1)))
 
-	// drag the top edge to resize
+	gtx.Constraints = layout.Exact(sz)
+	dims := layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Flexed(1, func(gtx C) D {
+			d.scrollBar(gtx)
+			// around the list, which only takes horizontal scrolling
+			defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+			event.Op(gtx.Ops, &d.wheelTag)
+			return d.bar.Layout(gtx, len(d.tabs), func(gtx C, i int) D {
+				t := d.tabs[i]
+				active := i == d.active
+				m := op.Record(gtx.Ops)
+				dims := layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						return d.tabBtn[i].Layout(gtx, func(gtx C) D {
+							c := pal.TextDim
+							if active || d.tabBtn[i].Hovered() {
+								c = pal.TextBright
+							}
+							return layout.Inset{Left: 12, Right: 4, Top: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
+								return iconText(gtx, th, t.Icon(), 12, c, t.Title())
+							})
+						})
+					}),
+					layout.Rigid(func(gtx C) D {
+						return layout.Inset{Right: 6}.Layout(gtx, func(gtx C) D { return d.app.tipIcon(gtx, &d.closeBt[i], icClose, 12, "Close") })
+					}),
+				)
+				call := m.Stop()
+				if active {
+					fillRect(gtx, pal.Panel, image.Rectangle{Max: image.Pt(dims.Size.X, barH)})
+					fillRect(gtx, pal.Accent, image.Rect(0, barH-gtx.Dp(2), dims.Size.X, barH))
+				}
+				call.Add(gtx.Ops)
+				return D{Size: image.Pt(dims.Size.X, barH)}
+			})
+		}),
+		layout.Rigid(func(gtx C) D {
+			ic, tip := icExpand, "Minimize"
+			if d.hidden {
+				ic, tip = icExpandLess, "Restore"
+			}
+			return d.app.tipIcon(gtx, &d.minBtn, ic, 16, tip)
+		}),
+		layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+	)
+
+	// drag the top edge to resize; last, as the tab list covers the whole bar
 	grip := clip.Rect{Max: image.Pt(sz.X, gtx.Dp(5))}.Push(gtx.Ops)
 	pointer.CursorRowResize.Add(gtx.Ops)
 	event.Op(gtx.Ops, &d.dragTag)
 	grip.Pop()
-
-	gtx.Constraints = layout.Exact(sz)
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-		layout.Flexed(1, func(gtx C) D {
-			var items []layout.FlexChild
-			for i, t := range d.tabs {
-				i, t := i, t
-				items = append(items, layout.Rigid(func(gtx C) D {
-					active := i == d.active
-					m := op.Record(gtx.Ops)
-					dims := layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx C) D {
-							return d.tabBtn[i].Layout(gtx, func(gtx C) D {
-								c := pal.TextDim
-								if active || d.tabBtn[i].Hovered() {
-									c = pal.TextBright
-								}
-								return layout.Inset{Left: 12, Right: 4, Top: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
-									return iconText(gtx, th, t.Icon(), 12, c, t.Title())
-								})
-							})
-						}),
-						layout.Rigid(func(gtx C) D {
-							return layout.Inset{Right: 6}.Layout(gtx, func(gtx C) D { return iconOnly(gtx, &d.closeBt[i], icClose, 12) })
-						}),
-					)
-					call := m.Stop()
-					if active {
-						fillRect(gtx, pal.Panel, image.Rectangle{Max: image.Pt(dims.Size.X, barH)})
-						fillRect(gtx, pal.Accent, image.Rect(0, barH-gtx.Dp(2), dims.Size.X, barH))
-					}
-					call.Add(gtx.Ops)
-					return D{Size: image.Pt(dims.Size.X, barH)}
-				}))
-			}
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, items...)
-		}),
-		layout.Rigid(func(gtx C) D {
-			ic := icExpand
-			if d.hidden {
-				ic = icExpandLess
-			}
-			return iconOnly(gtx, &d.minBtn, ic, 16)
-		}),
-		layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-	)
+	return dims
 }

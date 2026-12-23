@@ -55,9 +55,14 @@ type App struct {
 	aiCfg     *ai.Config
 	drafts    map[string]string // unsaved YAML edits, by context and object
 
-	status    string
-	statusErr bool
-	statusAt  time.Time
+	status       string
+	statusErr    bool
+	statusHealth bool // it is a cluster event, not the outcome of an action
+	statusAt     time.Time
+
+	statusBtn, statusDismiss widget.Clickable
+	panels                   panels
+	closing                  bool // the window was asked to close
 
 	title *TitleBar
 	prefs *prefs.Prefs
@@ -68,6 +73,7 @@ type App struct {
 	pendingCopy            *string
 	backdropTag, dialogTag int
 	overlay                overlay
+	overlayShown           overlay // the one drawn in the last frame
 
 	pfBtn         widget.Clickable
 	bellBtn       widget.Clickable
@@ -83,7 +89,6 @@ type App struct {
 	lineSelPrev   *lineSelect
 
 	events   []clusterEvent // of every open cluster
-	notifyOn bool
 	notifier *notify.Notifier
 
 	onInvalidate func() // headless harness hook
@@ -113,7 +118,7 @@ func Run(opts Options) error {
 }
 
 func newApp(opts Options, w *app.Window) *App {
-	a := App{opts: opts, th: newTheme(), w: w, notifyOn: true, prefs: prefs.Load(), tipTags: map[string]*tipTag{}, sels: map[string]*selState{},
+	a := App{opts: opts, th: newTheme(), w: w, prefs: prefs.Load(), tipTags: map[string]*tipTag{}, sels: map[string]*selState{},
 		aiCfg: ai.LoadConfig(), drafts: map[string]string{}, connSlots: make(chan struct{}, maxRestoreConnects)}
 	setTheme(a.th, a.prefs.Theme)
 	if w != nil {
@@ -155,6 +160,14 @@ func (a *App) start() {
 		a.openCluster(target)
 	} else if err == nil {
 		a.cur.connErr = fmt.Errorf("no usable context in %s", opts.Kubeconfig)
+	}
+}
+
+// reloadContexts reads the context names again: they may have changed since
+// the start. Open clusters are not affected.
+func (a *App) reloadContexts() {
+	if names, _, err := backend.Contexts(a.opts.Kubeconfig); err == nil {
+		a.contexts = safety.FilterContexts(names)
 	}
 }
 
@@ -204,27 +217,30 @@ func (a *App) shutdown() {
 
 // flash shows a status message.
 func (a *App) flash(msg string, isErr bool) {
-	a.status, a.statusErr, a.statusAt = msg, isErr, time.Now()
+	a.status, a.statusErr, a.statusAt, a.statusHealth = msg, isErr, time.Now(), false
 	if isErr {
 		slog.Warn(msg)
 	}
 	a.invalidate()
 }
 
-func (a *session) refreshNamespaces() {
+// refreshNamespaces reads the namespaces again, then calls done.
+func (a *session) refreshNamespaces(done func(error)) {
 	c := a.cluster
 	if c == nil {
 		return
 	}
 	go func() {
 		nss, err := c.Namespaces()
-		if err == nil {
-			a.post(func() {
-				if a.cluster == c {
-					a.namespaces = nss
-				}
-			})
-		}
+		a.post(func() {
+			if a.cluster != c {
+				return
+			}
+			if err == nil {
+				a.namespaces = nss
+			}
+			done(err)
+		})
 	}()
 }
 
@@ -286,6 +302,7 @@ func (a *App) layout(gtx C) {
 		}
 	}
 	defer root.Pop()
+	a.updatePanels(gtx)
 
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(a.title.Layout),
@@ -293,15 +310,19 @@ func (a *App) layout(gtx C) {
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(a.layoutClusterBar),
 				layout.Rigid(func(gtx C) D { return vline(gtx, pal.Border) }),
-				layout.Rigid(s.sidebar.Layout),
-				layout.Rigid(func(gtx C) D { return vline(gtx, pal.Border) }),
+				layout.Rigid(func(gtx C) D {
+					if a.panels.sidePx == 0 {
+						return D{}
+					}
+					return s.sidebar.Layout(gtx)
+				}),
 				layout.Flexed(1, s.layoutMain),
 				layout.Rigid(func(gtx C) D {
 					if !s.ai.open {
 						return D{}
 					}
 					return layout.Flex{}.Layout(gtx,
-						layout.Rigid(func(gtx C) D { return vline(gtx, pal.Border) }),
+						layout.Rigid(a.panels.ai.Layout),
 						layout.Rigid(s.ai.Layout),
 					)
 				}),
@@ -311,6 +332,12 @@ func (a *App) layout(gtx C) {
 	)
 
 	a.cur.layoutPolicyFrame(gtx)
+	if a.overlay != a.overlayShown {
+		if a.overlay != nil { // keys must not reach a shell or editor under a dialog
+			gtx.Execute(key.FocusCmd{})
+		}
+		a.overlayShown = a.overlay
+	}
 	if a.overlay != nil {
 		a.layoutModal(gtx)
 	}
@@ -330,7 +357,10 @@ func (a *App) layoutModal(gtx C) {
 	top := gtx.Dp(90)
 	dg := gtx
 	dg.Constraints.Min = image.Point{}
-	dg.Constraints.Max.Y = max(0, size.Y-top)
+	if size.Y < gtx.Dp(700) { // a short window: use its height
+		top = gtx.Dp(30)
+	}
+	dg.Constraints.Max.Y = max(0, size.Y-top-gtx.Dp(16))
 	anchored, isMenu := ov.(interface{ anchor() image.Point })
 	if isMenu {
 		dg.Constraints.Max.Y = size.Y
@@ -387,47 +417,20 @@ func (a *session) layoutMain(gtx C) D {
 		return a.layoutWelcome(gtx)
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(a.layoutLost),
 		layout.Rigid(a.layoutTabs),
 		layout.Flexed(1, func(gtx C) D {
 			switch a.page {
 			case overviewGVR:
 				return a.ovw.Layout(gtx)
 			case rbacPage:
-				if a.drawer.open {
-					return layout.Flex{}.Layout(gtx,
-						layout.Flexed(0.55, a.rbac.Layout),
-						layout.Rigid(func(gtx C) D { return vline(gtx, pal.Border) }),
-						layout.Flexed(0.45, a.drawer.Layout),
-					)
-				}
-				return a.rbac.Layout(gtx)
+				return a.withDrawer(gtx, a.rbac.Layout)
 			case sanitizerPage:
-				if a.drawer.open {
-					return layout.Flex{}.Layout(gtx,
-						layout.Flexed(0.55, a.san.Layout),
-						layout.Rigid(func(gtx C) D { return vline(gtx, pal.Border) }),
-						layout.Flexed(0.45, a.drawer.Layout),
-					)
-				}
-				return a.san.Layout(gtx)
+				return a.withDrawer(gtx, a.san.Layout)
 			case xrayPage:
-				if a.drawer.open {
-					return layout.Flex{}.Layout(gtx,
-						layout.Flexed(0.55, a.xray.Layout),
-						layout.Rigid(func(gtx C) D { return vline(gtx, pal.Border) }),
-						layout.Flexed(0.45, a.drawer.Layout),
-					)
-				}
-				return a.xray.Layout(gtx)
+				return a.withDrawer(gtx, a.xray.Layout)
 			}
-			if !a.drawer.open {
-				return a.view.Layout(gtx)
-			}
-			return layout.Flex{}.Layout(gtx,
-				layout.Flexed(0.55, a.view.Layout),
-				layout.Rigid(func(gtx C) D { return vline(gtx, pal.Border) }),
-				layout.Flexed(0.45, a.drawer.Layout),
-			)
+			return a.withDrawer(gtx, a.view.Layout)
 		}),
 		layout.Rigid(a.dock.Layout),
 	)
@@ -544,19 +547,7 @@ func (a *session) layoutStatus(gtx C) D {
 				})
 			})),
 			layout.Rigid(layout.Spacer{Width: 20}.Layout),
-			layout.Flexed(1, center(func(gtx C) D {
-				if a.status == "" || time.Since(a.statusAt) > 8*time.Second && !a.statusErr {
-					return D{}
-				}
-				if a.statusErr {
-					return rbg(gtx, pal.Err, 4, func(gtx C) D {
-						return insetHV(6, 2).Layout(gtx, func(gtx C) D {
-							return iconText(gtx, th, icError, 12, fg, a.status)
-						})
-					})
-				}
-				return iconText(gtx, th, icStatusDone, 12, fg, a.status)
-			})),
+			layout.Flexed(1, center(a.layoutStatusMsg)),
 			layout.Rigid(center(func(gtx C) D {
 				if a.upd.rel == nil {
 					return D{}
@@ -583,7 +574,7 @@ func (a *session) layoutStatus(gtx C) D {
 					return a.bellBtn.Layout(gtx, func(gtx C) D {
 						ic := icBell
 						switch {
-						case !a.notifyOn:
+						case !a.prefs.NotifyDesktop():
 							ic = icBellOff
 						case a.totalUnread() > 0:
 							ic = icBellActive
@@ -603,7 +594,10 @@ func (a *session) layoutStatus(gtx C) D {
 				})
 			})),
 			layout.Rigid(center(func(gtx C) D {
-				hints := [][2]string{{":", "command"}, {"/", "filter"}, {"l", "logs"}, {"s", "shell"}, {"d", "describe"}, {"y", "yaml"}, {"^d", "delete"}}
+				hints := a.keyHints(gtx)
+				if len(hints) > 1 && a.statusLeft() > 0 && gtx.Constraints.Max.X < gtx.Dp(800) {
+					hints = hints[:1] // leave room for the message
+				}
 				var ch []layout.FlexChild
 				for _, k := range hints {
 					k := k
@@ -615,6 +609,39 @@ func (a *session) layoutStatus(gtx C) D {
 			})),
 		)
 	})
+}
+
+// keyHints are the shortcuts that do something right now.
+func (a *session) keyHints(gtx C) [][2]string {
+	switch {
+	case a.dock.shellFocused(gtx):
+		return [][2]string{{"shift+esc", "leave the shell"}, {"ctrl+shift+c", "copy"}, {"ctrl+shift+p", "command"}}
+	case a.cluster == nil:
+		return nil
+	}
+	h := [][2]string{{"?", "help"}, {":", "command"}}
+	if a.view.gvr == "" || a.page == xrayPage { // not a table
+		return h
+	}
+	h = append(h, [2]string{"/", "filter"})
+	if _, ok := a.view.selected(); !ok {
+		return h
+	}
+	gvr := a.view.gvr
+	if a.cluster.IsLoggable(gvr) {
+		h = append(h, [2]string{"l", "logs"})
+	}
+	if gvr == "v1/pods" && !a.readOnly() {
+		h = append(h, [2]string{"s", "shell"})
+	}
+	h = append(h, [2]string{"d", "describe"})
+	if !isHelm(gvr) {
+		h = append(h, [2]string{"y", "yaml"})
+	}
+	if !a.readOnly() && (gvr == backend.HelmGVR || !isHelm(gvr) && a.cluster.CanVerb(gvr, "delete")) {
+		h = append(h, [2]string{"^d", "delete"})
+	}
+	return h
 }
 
 // keyHint draws a keyboard chip followed by its meaning.

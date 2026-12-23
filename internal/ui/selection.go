@@ -93,7 +93,11 @@ func (a *session) confirmBulk(verb string, ids []string, danger bool, fn func(id
 	if len(list) > 8 {
 		list = append(append([]string{}, ids[:8]...), fmt.Sprintf("… and %d more", len(ids)-8))
 	}
-	msg := fmt.Sprintf("%s %d resources?\n\n%s", verb, len(ids), strings.Join(list, "\n"))
+	what := "resources"
+	if len(ids) == 1 {
+		what = "resource"
+	}
+	msg := fmt.Sprintf("%s %d "+what+"?\n\n%s", verb, len(ids), strings.Join(list, "\n"))
 	c := newConfirm(a, verb, msg, danger, func(force bool) {
 		a.bulk(verb, ids, func(id string) error { return fn(id, force) })
 	})
@@ -117,6 +121,7 @@ func (v *ResourceView) bulkDelete() {
 		return
 	}
 	if !c.CanVerb(gvr, "delete") {
+		v.unsupported("Delete")
 		return
 	}
 	v.app.confirmBulk("Delete", ids, true, func(id string, force bool) error { return c.Delete(gvr, id, force) })
@@ -131,9 +136,11 @@ func (v *ResourceView) bulkRestart() {
 		v.restartID(ids[0])
 		return
 	}
-	if c.CanRestart(gvr) {
-		v.app.confirmBulk("Restart", ids, false, func(id string, _ bool) error { return c.Restart(gvr, id) })
+	if !c.CanRestart(gvr) {
+		v.unsupported("Restart")
+		return
 	}
+	v.app.confirmBulk("Restart", ids, false, func(id string, _ bool) error { return c.Restart(gvr, id) })
 }
 
 func (v *ResourceView) bulkCordon(on bool) {
@@ -412,9 +419,14 @@ func (v *ResourceView) layoutBulkBar(gtx C) D {
 		layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &b.clear, icClear, "Clear", pal.TextDim, colorNRGBA{}) }),
 		layout.Flexed(1, layout.Spacer{}.Layout),
 	}
+	compact := gtx.Constraints.Max.X < gtx.Dp(560)
 	add := func(show bool, cl *widget.Clickable, ic *widget.Icon, txt string, danger bool) {
 		if !show {
 			return
+		}
+		if compact {
+			a.tipFor(cl, txt)
+			txt = ""
 		}
 		fg := pal.Text
 		if danger {

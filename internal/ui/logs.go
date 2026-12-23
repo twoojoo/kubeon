@@ -51,6 +51,7 @@ type LogView struct {
 	app       *session
 	gvr, path string
 	previous  bool
+	container string // the one shown when allContainers is off ("" = default)
 	cancel    context.CancelFunc
 
 	lines    []logEntry
@@ -107,10 +108,11 @@ func (l *LogView) Close() {
 func (l *LogView) start() {
 	l.Close()
 	l.lines, l.filtered, l.err = l.lines[:0], l.filtered[:0], ""
+	l.multiCo, l.multiPod = false, false
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel = cancel
 	c := l.app.cluster
-	opts := backend.LogOpts{AllContainers: l.allContainers, Previous: l.previous, Timestamps: l.timestamps, TailLines: 1000}
+	opts := backend.LogOpts{Container: l.container, AllContainers: l.allContainers, Previous: l.previous, Timestamps: l.timestamps, TailLines: 1000}
 	go func() {
 		err := c.TailLogs(ctx, l.gvr, l.path, opts, func(batch []backend.LogLine) {
 			l.app.post(func() {
@@ -120,9 +122,78 @@ func (l *LogView) start() {
 			})
 		})
 		if err != nil {
-			l.app.post(func() { l.err = err.Error() })
+			l.app.post(func() {
+				if ctx.Err() == nil {
+					l.err = err.Error()
+				}
+			})
 		}
 	}()
+}
+
+// ended reports whether the stream could not be opened: asking for the same
+// logs again starts over.
+func (l *LogView) ended() bool { return l.err != "" }
+
+// containerLabel names what is shown.
+func (l *LogView) containerLabel() string {
+	switch {
+	case l.allContainers:
+		return "All containers"
+	case l.container == "":
+		return "Default container"
+	}
+	return l.container
+}
+
+// showContainer restarts the stream on one container ("" = all of them).
+func (l *LogView) showContainer(name string) {
+	l.container, l.allContainers = name, name == ""
+	l.start()
+}
+
+// pickContainer opens the menu of containers, and of the previous run.
+func (l *LogView) pickContainer() {
+	a, c, at := l.app, l.app.cluster, l.app.pointer
+	go func() {
+		pod, err := c.PodFor(l.gvr, l.path)
+		var cc []string
+		if err == nil {
+			cc, err = c.Containers(pod)
+		}
+		a.post(func() {
+			if a.stale(c) {
+				return
+			}
+			if err != nil {
+				a.flash("containers: "+err.Error(), true)
+				return
+			}
+			a.openOverlay(l.containerMenu(cc, at))
+		})
+	}()
+}
+
+func (l *LogView) containerMenu(cc []string, at image.Point) *ContextMenu {
+	mark := func(on bool) *widget.Icon {
+		if on {
+			return icOK
+		}
+		return icContainer
+	}
+	items := []*menuItem{{icon: mark(l.allContainers), label: "All containers", action: func() { l.showContainer("") }}}
+	for _, name := range cc {
+		items = append(items, &menuItem{icon: mark(!l.allContainers && l.container == name), label: name, action: func() { l.showContainer(name) }})
+	}
+	prev := "Previous run"
+	if l.previous {
+		prev = "Current run"
+	}
+	items = append(items, &menuItem{sep: true}, &menuItem{icon: icHistory, label: prev, action: func() {
+		l.previous = !l.previous
+		l.start()
+	}})
+	return &ContextMenu{app: l.app, at: at, title: "Logs of " + shortName(l.path), items: items, sel: -1}
 }
 
 var (
@@ -341,8 +412,7 @@ func (l *LogView) Layout(gtx C) D {
 		l.start()
 	}
 	if l.allBtn.Clicked(gtx) {
-		l.allContainers = !l.allContainers
-		l.start()
+		l.pickContainer()
 	}
 	if l.clearBtn.Clicked(gtx) {
 		l.lines, l.filtered = l.lines[:0], l.filtered[:0]
@@ -387,10 +457,20 @@ func (l *LogView) Layout(gtx C) D {
 					layout.Rigid(func(gtx C) D { return toggle(gtx, th, &l.wrapBtn, "Wrap", l.wrap) }),
 					layout.Rigid(func(gtx C) D { return toggle(gtx, th, &l.jsonBtn, "JSON", l.pretty) }),
 					layout.Rigid(func(gtx C) D { return toggle(gtx, th, &l.tsBtn, "Time", l.timestamps) }),
-					layout.Rigid(func(gtx C) D { return toggle(gtx, th, &l.allBtn, "All containers", l.allContainers) }),
-					layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &l.clearBtn, icClear, "", pal.TextDim, colorNRGBA{}) }),
-					layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &l.copyBtn, icCopyText, "", pal.TextDim, colorNRGBA{}) }),
-					layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &l.dlBtn, icDownload, "", pal.TextDim, colorNRGBA{}) }),
+					layout.Rigid(func(gtx C) D {
+						txt := l.containerLabel()
+						if l.previous {
+							txt += " (previous)"
+						}
+						return pillButton(gtx, th, &l.allBtn, icContainer, txt, pal.Text, colorNRGBA{})
+					}),
+					layout.Rigid(func(gtx C) D { return l.app.tipPill(gtx, &l.clearBtn, icClear, "Clear", pal.TextDim, colorNRGBA{}) }),
+					layout.Rigid(func(gtx C) D {
+						return l.app.tipPill(gtx, &l.copyBtn, icCopyText, "Copy all lines", pal.TextDim, colorNRGBA{})
+					}),
+					layout.Rigid(func(gtx C) D {
+						return l.app.tipPill(gtx, &l.dlBtn, icDownload, "Save to a file", pal.TextDim, colorNRGBA{})
+					}),
 					layout.Flexed(1, func(gtx C) D {
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
 						return layout.E.Layout(gtx, func(gtx C) D {

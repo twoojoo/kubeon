@@ -15,7 +15,7 @@ type PrefsPanel struct {
 	done bool
 
 	darkBtn, lightBtn, protBtn, roBtn, pfBtn, closeBtn widget.Clickable
-	updAutoBtn, updNowBtn                              widget.Clickable
+	updAutoBtn, updNowBtn, notifyBtn                   widget.Clickable
 	bmDel                                              map[string]*widget.Clickable
 	bmOpen                                             map[string]*widget.Clickable
 	scaleBtn                                           map[string]*widget.Clickable
@@ -52,6 +52,10 @@ func (p *PrefsPanel) Layout(gtx C) D {
 		if a.prefs.UpdatesEnabled() {
 			a.checkUpdates(false)
 		}
+	}
+	if p.notifyBtn.Clicked(gtx) {
+		a.prefs.SetNotifyDesktop(!a.prefs.NotifyDesktop())
+		save()
 	}
 	if p.updNowBtn.Clicked(gtx) {
 		p.done = true
@@ -114,15 +118,15 @@ func (p *PrefsPanel) Layout(gtx C) D {
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	return rborder(gtx, pal.Border, pal.Panel, 10, func(gtx C) D {
 		return inset(18).Layout(gtx, func(gtx C) D {
+			head := layout.Rigid(func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx C) D { return iconText(gtx, th, icSettings, 16, pal.TextBright, "Preferences") }),
+					layout.Rigid(func(gtx C) D { return lbl(gtx, th, fontMono, 11, pal.TextDim, AppName+" "+Version) }),
+					layout.Rigid(layout.Spacer{Width: 10}.Layout),
+					layout.Rigid(func(gtx C) D { return iconOnly(gtx, &p.closeBtn, icClose, 16) }),
+				)
+			})
 			items := []layout.FlexChild{
-				layout.Rigid(func(gtx C) D {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Flexed(1, func(gtx C) D { return iconText(gtx, th, icSettings, 16, pal.TextBright, "Preferences") }),
-						layout.Rigid(func(gtx C) D { return lbl(gtx, th, fontMono, 11, pal.TextDim, AppName+" "+Version) }),
-						layout.Rigid(layout.Spacer{Width: 10}.Layout),
-						layout.Rigid(func(gtx C) D { return iconOnly(gtx, &p.closeBtn, icClose, 16) }),
-					)
-				}),
 				section("APPEARANCE"),
 				layout.Rigid(func(gtx C) D {
 					seg := func(cl *widget.Clickable, ic *widget.Icon, txt string, on bool) layout.FlexChild {
@@ -170,6 +174,21 @@ func (p *PrefsPanel) Layout(gtx C) D {
 					)
 				}),
 			}
+			items = append(items,
+				section("NOTIFICATIONS"),
+				layout.Rigid(func(gtx C) D {
+					return toggle(gtx, th, &p.notifyBtn, "Send cluster events to the desktop", a.prefs.NotifyDesktop())
+				}),
+				section("UPDATES"),
+				layout.Rigid(func(gtx C) D {
+					return toggle(gtx, th, &p.updAutoBtn, "Check for new releases (daily, GitHub); updates are verified before installing", a.prefs.UpdatesEnabled())
+				}),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
+						return pillButton(gtx, th, &p.updNowBtn, icDownload, "Check now", pal.Text, pal.Hover)
+					})
+				}),
+			)
 			if ctx != "" {
 				items = append(items,
 					section("SAFETY FOR CONTEXT "+upper(ctx)),
@@ -187,15 +206,6 @@ func (p *PrefsPanel) Layout(gtx C) D {
 					}),
 					layout.Rigid(func(gtx C) D {
 						return toggle(gtx, th, &p.roBtn, "Read-only: block edits, deletes, scaling, shells and assistant actions (port-forwards stay allowed)", a.prefs.ReadOnly(ctx))
-					}),
-					section("UPDATES"),
-					layout.Rigid(func(gtx C) D {
-						return toggle(gtx, th, &p.updAutoBtn, "Check for new releases (daily, GitHub); updates are verified before installing", a.prefs.UpdatesEnabled())
-					}),
-					layout.Rigid(func(gtx C) D {
-						return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
-							return pillButton(gtx, th, &p.updNowBtn, icDownload, "Check now", pal.Text, pal.Hover)
-						})
 					}),
 					section("PORT-FORWARDS"),
 					layout.Rigid(func(gtx C) D {
@@ -232,7 +242,10 @@ func (p *PrefsPanel) Layout(gtx C) D {
 					return lbl(gtx, th, fontSans, 11, pal.TextDim, "Saved in "+shortPath(prefs.Dir())+"/settings.json")
 				})
 			}))
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, items...)
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, head,
+				scrollBody(th, &p.list, func(gtx C) D {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, items...)
+				}))
 		})
 	})
 }
