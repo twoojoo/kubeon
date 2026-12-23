@@ -395,6 +395,13 @@ func (t *Terminal) measure(gtx C) {
 // and whole cells would drift away from it along the line.
 func (t *Terminal) colX(col int) int { return int(float32(col)*t.cellW + 0.5) }
 
+// ownCell reports whether r is drawn by itself at its column: characters that
+// the terminal font lacks come from other fonts, with other widths, and would
+// push the rest of the line away from the cursor.
+func ownCell(r rune) bool {
+	return r > 0x24f && (r < 0x2500 || r > 0x259f) // but for box drawing
+}
+
 func (t *Terminal) Layout(gtx C) D {
 	gtx.Constraints.Min = gtx.Constraints.Max
 	termBg := pal.TermBg
@@ -455,8 +462,15 @@ func (t *Terminal) Layout(gtx C) D {
 				if c.FG != fg || c.BG != bgc {
 					break
 				}
+				alone := ownCell(cellRune(c))
+				if alone && x > start {
+					break
+				}
 				run.WriteRune(cellRune(c))
 				x++
+				if alone {
+					break
+				}
 			}
 			px := padX + t.colX(start)
 			py := padY + y*t.cellH

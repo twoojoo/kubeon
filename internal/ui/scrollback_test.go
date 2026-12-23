@@ -122,3 +122,11 @@ func TestScrollbackSpeed(t *testing.T) {
 		t.Errorf("too slow: %v against %v", kept, raw)
 	}
 }
+
+func TestOwnCell(t *testing.T) {
+	for r, want := range map[rune]bool{'a': false, 'è': false, '─': false, '█': false, '你': true, '\ue0b0': true, '🚀': true} {
+		if ownCell(r) != want {
+			t.Errorf("%q: %v", r, !want)
+		}
+	}
+}
