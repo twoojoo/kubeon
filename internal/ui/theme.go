@@ -83,14 +83,14 @@ var pal = darkPal
 // setTheme switches the palette ("dark" | "light").
 func setTheme(th *material.Theme, name string) {
 	pal = darkPal
-	fontSans = font.Font{Typeface: "Go"}
+	fontSans = font.Font{Typeface: "Go" + fallbackFonts}
 	if name == "light" {
 		pal = lightPal
 		// Gio blends text in linear space without stem darkening: dark
 		// glyphs on a light background come out thin and grey. Go Medium
 		// (its own family in the Go fonts) compensates; light text on dark
 		// backgrounds doesn't need it.
-		fontSans = font.Font{Typeface: "Go Medium", Weight: font.Medium}
+		fontSans = font.Font{Typeface: "Go Medium" + fallbackFonts, Weight: font.Medium}
 	}
 	if th != nil {
 		th.Palette = material.Palette{Bg: pal.Bg, Fg: pal.Text, ContrastBg: pal.Accent, ContrastFg: pal.OnAccent}
@@ -131,15 +131,23 @@ func stateColor(s backend.RowState) color.NRGBA {
 	}
 }
 
+// fallbackFonts are system fonts for the characters that the built-in Go fonts
+// lack, by platform; those not installed are skipped. Letters of other scripts
+// are found without a name, symbols and emoji are not.
+const fallbackFonts = ", DejaVu Sans Mono, Symbols Nerd Font Mono, Symbols Nerd Font, PowerlineSymbols" +
+	", Menlo, Apple Symbols, Apple Color Emoji" +
+	", Cascadia Mono, Segoe UI Symbol, Segoe UI Emoji" +
+	", Noto Color Emoji, Noto Sans Symbols, Noto Sans Symbols2, Symbola"
+
 var (
-	fontSans = font.Font{Typeface: "Go"} // "Go Medium" in the light theme (setTheme)
-	fontMono = font.Font{Typeface: "Go Mono"}
-	fontBold = font.Font{Typeface: "Go", Weight: font.SemiBold} // the Go fonts' bold face
+	fontSans = font.Font{Typeface: "Go" + fallbackFonts} // "Go Medium" in the light theme (setTheme)
+	fontMono = font.Font{Typeface: "Go Mono" + fallbackFonts}
+	fontBold = font.Font{Typeface: "Go" + fallbackFonts, Weight: font.SemiBold} // the Go fonts' bold face
 )
 
 func newTheme() *material.Theme {
 	th := material.NewTheme()
-	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()), text.NoSystemFonts())
+	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
 	th.Palette = material.Palette{
 		Bg:         pal.Bg,
 		Fg:         pal.Text,
@@ -147,7 +155,7 @@ func newTheme() *material.Theme {
 		ContrastFg: pal.TextBright,
 	}
 	th.TextSize = 13
-	th.Face = "Go"
+	th.Face = "Go" + fallbackFonts
 	return th
 }
 

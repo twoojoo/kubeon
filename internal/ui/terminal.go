@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"gioui.org/f32"
 	"gioui.org/io/clipboard"
@@ -46,6 +47,7 @@ type Terminal struct {
 	cols, rows int
 	cellW      float32 // not a whole number of pixels: see colX
 	cellH      int
+	ascent     int         // from the top of a line to its baseline
 	metric     unit.Metric // the cell was measured with
 	started    bool
 
@@ -389,11 +391,29 @@ func (t *Terminal) measure(gtx C) {
 	m.Stop()
 	t.cellW = max(1, float32(d.Size.X)/100)
 	t.cellH = max(1, d.Size.Y+gtx.Dp(1))
+	t.ascent = d.Size.Y - d.Baseline
 }
 
 // colX is where a column starts: the text advances by fractions of a pixel,
 // and whole cells would drift away from it along the line.
 func (t *Terminal) colX(col int) int { return int(float32(col)*t.cellW + 0.5) }
+
+// drawSymbol draws a character of another font on the baseline of the line at
+// pos, shrunk if it is wider than w.
+func (t *Terminal) drawSymbol(gtx C, pos image.Point, w int, c colorNRGBA, s string) {
+	gtx.Constraints = layout.Constraints{Max: image.Pt(1<<16, 1<<16)}
+	m := op.Record(gtx.Ops)
+	d := lbl(gtx, t.app.th, fontMono, termText, c, s)
+	call := m.Stop()
+	k := float32(1)
+	if d.Size.X > w {
+		k = float32(w) / float32(d.Size.X)
+	}
+	y := float32(t.ascent) - k*float32(d.Size.Y-d.Baseline)
+	tr := f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k)).Offset(f32.Pt(float32(pos.X), float32(pos.Y)+y))
+	defer op.Affine(tr).Push(gtx.Ops).Pop()
+	call.Add(gtx.Ops)
+}
 
 // ownCell reports whether r is drawn by itself at its column: characters that
 // the terminal font lacks come from other fonts, with other widths, and would
@@ -479,6 +499,14 @@ func (t *Terminal) Layout(gtx C) D {
 			}
 			s := strings.TrimRight(run.String(), " ")
 			if s == "" {
+				continue
+			}
+			if r, _ := utf8.DecodeRuneInString(s); ownCell(r) {
+				room := 1
+				if x < cols && cellRune(t.sb.cell(x, first+y)) == ' ' {
+					room = 2 // most of them are wide: use the blank that follows
+				}
+				t.drawSymbol(gtx, image.Pt(px, py), t.colX(room), vtColor(fg, pal.Text), s)
 				continue
 			}
 			st := op.Offset(image.Pt(px, py)).Push(gtx.Ops)
