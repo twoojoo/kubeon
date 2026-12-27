@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -23,11 +24,13 @@ import (
 type Kind int
 
 const (
-	KindManual   Kind = iota // package manager / read-only location: link only
+	KindManual   Kind = iota // unknown or read-only location: download page only
 	KindAppImage             // $APPIMAGE
 	KindTarball              // linux binary from the tar.gz
 	KindWindows              // portable kubeon.exe
 	KindMacApp               // kubeon.app bundle
+	KindDeb                  // /usr/bin/kubeon of the .deb, updated as root
+	KindRPM                  // same, of the .rpm
 )
 
 // Plan says what an update would replace.
@@ -36,6 +39,9 @@ type Plan struct {
 	Target string // file or .app replaced in place
 	Reason string // why the update is manual
 }
+
+// Packaged reports whether the update asks for the administrator password.
+func (p Plan) Packaged() bool { return p.Kind == KindDeb || p.Kind == KindRPM }
 
 // Detect inspects the running executable.
 func Detect() Plan {
@@ -52,7 +58,7 @@ func Detect() Plan {
 			return writable(Plan{Kind: KindAppImage, Target: ai})
 		}
 		if strings.HasPrefix(exe, "/usr/") || strings.HasPrefix(exe, "/opt/") {
-			return Plan{Reason: "installed by the system package manager: update it with apt/dnf or download the new package"}
+			return packagePlan(exe)
 		}
 		return writable(Plan{Kind: KindTarball, Target: exe})
 	case "windows":
@@ -115,6 +121,12 @@ func Install(ctx context.Context, r *Release, p Plan, progress func(done, total 
 	}
 
 	dir := filepath.Dir(p.Target)
+	if p.Packaged() {
+		if dir, err = os.MkdirTemp("", "kubeon-download-"); err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+	}
 	tmp, err := os.CreateTemp(dir, ".kubeon-update-*")
 	if err != nil {
 		return err
@@ -147,6 +159,8 @@ func Install(ctx context.Context, r *Release, p Plan, progress func(done, total 
 		return replaceRunningExe(bin, p.Target)
 	case KindMacApp:
 		return replaceApp(tmp.Name(), p.Target)
+	case KindDeb, KindRPM:
+		return installPackage(ctx, p.Kind, tmp.Name(), sums, sig)
 	}
 	return errors.New("unsupported install kind")
 }
@@ -190,6 +204,10 @@ func (w *progressWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// maxDownload bounds a release asset (a broken or hostile server can't
+// fill the disk).
+const maxDownload = 1 << 30
+
 // download streams url into f and checks its SHA-256.
 func download(ctx context.Context, url string, f *os.File, sum string, progress func(done, total int64)) error {
 	resp, err := get(ctx, url)
@@ -197,13 +215,25 @@ func download(ctx context.Context, url string, f *os.File, sum string, progress 
 		return err
 	}
 	defer resp.Body.Close()
+	return copySum(f, resp.Body, sum, filepath.Base(url), &progressWriter{total: resp.ContentLength, fn: progress})
+}
+
+// copySum copies at most maxDownload bytes and checks their SHA-256.
+func copySum(dst io.Writer, src io.Reader, sum, name string, pw *progressWriter) error {
 	h := sha256.New()
-	pw := &progressWriter{total: resp.ContentLength, fn: progress}
-	if _, err := io.Copy(io.MultiWriter(f, h, pw), resp.Body); err != nil {
+	ww := []io.Writer{dst, h}
+	if pw != nil {
+		ww = append(ww, pw)
+	}
+	n, err := io.Copy(io.MultiWriter(ww...), io.LimitReader(src, maxDownload+1))
+	if err != nil {
 		return err
 	}
+	if n > maxDownload {
+		return fmt.Errorf("%s is larger than %d MB", name, maxDownload>>20)
+	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		return fmt.Errorf("checksum mismatch for %s", filepath.Base(url))
+		return fmt.Errorf("checksum mismatch for %s", name)
 	}
 	return nil
 }
@@ -360,10 +390,19 @@ func unzipAll(archive, dir string) error {
 			if err != nil {
 				return err
 			}
+			// links must stay inside the archive: a link to an outside
+			// directory followed by a file under it would write there
+			t := string(target)
+			if filepath.IsAbs(t) || slices.Contains(strings.Split(filepath.ToSlash(t), "/"), "..") {
+				return fmt.Errorf("invalid link in archive: %s -> %s", f.Name, t)
+			}
+			if r := filepath.Join(filepath.Dir(p), t); r != root && !strings.HasPrefix(r, root+string(filepath.Separator)) {
+				return fmt.Errorf("invalid link in archive: %s -> %s", f.Name, t)
+			}
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				return err
 			}
-			if err := os.Symlink(string(target), p); err != nil {
+			if err := os.Symlink(t, p); err != nil {
 				return err
 			}
 			continue
@@ -399,7 +438,7 @@ func Restart(p Plan) error {
 			return err
 		}
 		os.Exit(0)
-	case KindAppImage, KindTarball:
+	case KindAppImage, KindTarball, KindDeb, KindRPM:
 		return syscall.Exec(p.Target, append([]string{p.Target}, args...), os.Environ())
 	}
 	return errors.New("restart Kubeon to use the new version")
