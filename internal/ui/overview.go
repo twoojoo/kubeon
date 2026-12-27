@@ -30,12 +30,13 @@ type OverviewView struct {
 	list    widget.List
 	ns      string
 	cluster *backend.Cluster // the data's cluster
+	usage   *metricsView     // history of the cluster
 	cards4  [4]widget.Clickable
 	warnCl  map[string]*widget.Clickable // by warning identity: rows reorder on refresh
 }
 
 func newOverview(a *session) *OverviewView {
-	o := OverviewView{app: a}
+	o := OverviewView{app: a, usage: newMetricsView(a)}
 	o.list.Axis = layout.Vertical
 	return &o
 }
@@ -46,6 +47,7 @@ func (o *OverviewView) open(ns string) {
 		o.data, o.cluster = nil, c // no numbers of another namespace/cluster
 	}
 	o.ns = ns
+	o.usage.show("", "")
 	ctx, cancel := context.WithCancel(context.Background())
 	o.cancel = cancel
 	c := o.app.cluster
@@ -69,6 +71,7 @@ func (o *OverviewView) open(ns string) {
 }
 
 func (o *OverviewView) close() {
+	o.usage.stop()
 	if o.cancel != nil {
 		o.cancel()
 		o.cancel = nil
@@ -101,6 +104,7 @@ func (o *OverviewView) Layout(gtx C) D {
 		func(gtx C) D { return o.unreadable(gtx, d) },
 		func(gtx C) D { return o.cards(gtx, d) },
 		func(gtx C) D { return o.capacity(gtx, d) },
+		o.usage.section,
 		func(gtx C) D { return o.phases(gtx, d) },
 		func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,

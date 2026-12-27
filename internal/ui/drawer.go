@@ -24,10 +24,11 @@ const (
 	tabData     // decoded secret data
 	tabValues   // helm values
 	tabOverview // structured details
+	tabMetrics  // usage history
 	tabCount
 )
 
-var tabNames = [tabCount]string{"Describe", "YAML", "Data", "Values", "Overview"}
+var tabNames = [tabCount]string{"Describe", "YAML", "Data", "Values", "Overview", "Metrics"}
 
 // Drawer is the right-hand details panel: describe, YAML (editable),
 // decoded secret data, helm values.
@@ -61,6 +62,8 @@ type Drawer struct {
 	valWarn  string
 	values   widget.Editor
 
+	metrics *metricsView
+
 	secret     []backend.SecretEntry
 	revealed   map[string]bool
 	revealAll  bool
@@ -78,6 +81,7 @@ type Drawer struct {
 func newDrawer(a *session) *Drawer {
 	d := Drawer{app: a, revealed: map[string]bool{}, keyCopy: map[string]*widget.Clickable{}, keyEye: map[string]*widget.Clickable{}}
 	d.detV = newDetailsView(a)
+	d.metrics = newMetricsView(a)
 	d.yamlV, d.valV = newYAMLView(a), newYAMLView(a)
 	d.describe.ReadOnly = true
 	d.yaml.ReadOnly = true
@@ -97,6 +101,8 @@ func (d *Drawer) tabs() []int {
 		return []int{tabOverview, tabData, tabDescribe, tabYAML}
 	case !strings.Contains(d.gvr, "/"):
 		return []int{tabDescribe, tabYAML}
+	case backend.HasUsageHistory(d.gvr):
+		return []int{tabOverview, tabMetrics, tabDescribe, tabYAML}
 	default:
 		return []int{tabOverview, tabDescribe, tabYAML}
 	}
@@ -178,6 +184,7 @@ func (d *Drawer) close() {
 	d.seq++ // drop a reload in flight
 	d.refreshing, d.gone = false, false
 	d.secret = nil
+	d.metrics.stop()
 }
 
 func (d *Drawer) setEditing(on bool) {
@@ -419,6 +426,7 @@ func copyText(gtx C, s string) {
 func (d *Drawer) Layout(gtx C) D {
 	th := d.app.th
 	if d.refreshBtn.Clicked(gtx) {
+		d.metrics.nextAt = time.Time{}
 		d.reload()
 	}
 	if !d.loading && !d.refreshing && !d.gone && d.app.lost == nil {
@@ -529,6 +537,10 @@ func (d *Drawer) Layout(gtx C) D {
 				})
 			}
 			gtx.Constraints.Min = gtx.Constraints.Max
+			if d.tab == tabMetrics {
+				d.metrics.show(d.gvr, d.path)
+				return d.metrics.Layout(gtx)
+			}
 			if d.tab == tabData {
 				return d.layoutSecret(gtx)
 			}
@@ -729,6 +741,8 @@ func (d *Drawer) tabButton(gtx C, i int) D {
 		ic = icValues
 	case tabOverview:
 		ic = icInfo
+	case tabMetrics:
+		ic = icCPU
 	}
 	dims := cl.Layout(gtx, func(gtx C) D {
 		c := pal.TextDim

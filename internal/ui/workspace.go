@@ -8,9 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
@@ -23,6 +26,9 @@ import (
 
 // openBrowser opens url with the desktop handler.
 func openBrowser(url string) error { return desktop.Open(url) }
+
+// openURL is openBrowser, replaced in tests.
+var openURL = openBrowser
 
 // forwardRef identifies a tunnel in the saved preferences.
 func forwardRef(ctx, gvr, path string, local, remote int) prefs.PortForward {
@@ -628,15 +634,16 @@ func (a *session) pickBookmark() {
 
 // tabState is a saved main-area view.
 type tabState struct {
-	st     navState
-	ns     string
-	title  string
-	back   []navState
-	marked map[string]bool
-	scroll layout.Position
-	drawer *drawerState // nil = closed
-	close  widget.Clickable
-	click  widget.Clickable
+	st      navState
+	ns      string
+	title   string
+	back    []navState
+	marked  map[string]bool
+	scroll  layout.Position
+	drawer  *drawerState // nil = closed
+	close   widget.Clickable
+	click   widget.Clickable
+	menuTag int
 }
 
 // drawerState is what the details drawer of a tab shows.
@@ -715,6 +722,42 @@ func (a *session) closeTab(i int) {
 	}
 }
 
+// closeTabs closes the tabs that drop chooses; tab keep stays and is shown.
+func (a *session) closeTabs(keep int, drop func(i int) bool) {
+	if keep < 0 || keep >= len(a.tabs) {
+		return
+	}
+	a.switchTab(keep)
+	for i := len(a.tabs) - 1; i >= 0; i-- {
+		if i != keep && drop(i) {
+			a.closeTab(i)
+		}
+	}
+}
+
+// tabMenu is the right-click menu of a tab.
+func (a *session) tabMenu(t *tabState) *ContextMenu {
+	i := slices.Index(a.tabs, t)
+	at := func(fn func(i int)) func() { // the tabs may have changed under the menu
+		return func() {
+			if i := slices.Index(a.tabs, t); i >= 0 {
+				fn(i)
+			}
+		}
+	}
+	items := []*menuItem{
+		{icon: icAdd, label: "Duplicate", hint: shortcutLabel("T"), action: at(func(i int) { a.switchTab(i); a.newTab() })},
+		{sep: true},
+		{icon: icClose, label: "Close", hint: shortcutLabel("W"), action: at(a.closeTab)},
+		{icon: icClose, label: "Close others", action: at(func(k int) { a.closeTabs(k, func(int) bool { return true }) })},
+	}
+	if i < len(a.tabs)-1 {
+		items = append(items, &menuItem{icon: icClose, label: "Close to the right",
+			action: at(func(k int) { a.closeTabs(k, func(i int) bool { return i > k }) })})
+	}
+	return &ContextMenu{app: a, at: a.pointer, title: t.title, items: items, sel: -1}
+}
+
 func (a *session) cycleTab(d int) {
 	if len(a.tabs) < 2 {
 		return
@@ -737,6 +780,20 @@ func (a *session) layoutTabs(gtx C) D {
 		if t.click.Clicked(gtx) {
 			a.switchTab(i)
 		}
+		for {
+			ev, ok := gtx.Event(pointer.Filter{Target: &t.menuTag, Kinds: pointer.Press})
+			if !ok {
+				break
+			}
+			e, ok := ev.(pointer.Event)
+			switch {
+			case ok && e.Buttons.Contain(pointer.ButtonSecondary):
+				a.openOverlay(a.tabMenu(t))
+			case ok && e.Buttons.Contain(pointer.ButtonTertiary):
+				a.closeTab(i)
+				return D{}
+			}
+		}
 	}
 	if a.newTabBtn.Clicked(gtx) {
 		a.newTab()
@@ -753,6 +810,9 @@ func (a *session) layoutTabs(gtx C) D {
 			active := i == a.tabIdx
 			return t.click.Layout(gtx, func(gtx C) D {
 				sz := gtx.Constraints.Min
+				area := clip.Rect{Max: sz}.Push(gtx.Ops)
+				event.Op(gtx.Ops, &t.menuTag)
+				area.Pop()
 				switch {
 				case active:
 					fillRect(gtx, pal.Panel, image.Rectangle{Max: sz})

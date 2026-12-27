@@ -5,14 +5,12 @@ package ui
 import (
 	"context"
 	"errors"
-	"image"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"gioui.org/f32"
-	"gioui.org/gpu/headless"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,12 +26,7 @@ func uxHarness(t *testing.T, ns, res string, w, hh int) *harness {
 	t.Helper()
 	h := newHarness(t, Options{Namespace: ns, Resource: res})
 	if w > 0 {
-		win, err := headless.NewWindow(w, hh)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(win.Release)
-		h.win, h.size = win, image.Pt(w, hh)
+		h.setWindow(w, hh, 1)
 	}
 	h.waitFor("rows", func() bool { return h.rowCount() > 0 })
 	return h

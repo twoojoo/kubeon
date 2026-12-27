@@ -445,12 +445,9 @@ func (a *session) layoutWelcome(gtx C) D {
 						return inset(18).Layout(gtx, func(gtx C) D { return mdi(gtx, icCloudOff, pal.Err, 40) })
 					})
 				}
-				return drawLogo(gtx, 76)
+				return drawWordmark(gtx, 64)
 			}),
 			layout.Rigid(layout.Spacer{Height: 14}.Layout),
-			layout.Rigid(func(gtx C) D {
-				return lbl(gtx, a.th, fontSans, 28, pal.TextBright, AppName)
-			}),
 			layout.Rigid(func(gtx C) D {
 				return lbl(gtx, a.th, fontSans, 13, pal.TextDim, "native Kubernetes IDE · powered by k9s")
 			}),

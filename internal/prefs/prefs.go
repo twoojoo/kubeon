@@ -22,6 +22,9 @@ type ContextPolicy struct {
 	ReadOnly bool `json:"readOnly,omitempty"`
 	// Namespace is the last namespace opened on the context ("" = all).
 	Namespace string `json:"namespace,omitempty"`
+	// Prometheus is the service with the usage history, as
+	// namespace/service:port[/path] ("" = found automatically).
+	Prometheus string `json:"prometheus,omitempty"`
 }
 
 // PortForward is a saved tunnel. Pinned ones (AutoStart) are re-opened when
@@ -182,6 +185,16 @@ func (p *Prefs) SetLastNamespace(ctx, ns string) bool {
 	c.Namespace = ns
 	p.Contexts[ctx] = c
 	return true
+}
+
+// Prometheus is the address set for ctx ("" = automatic).
+func (p *Prefs) Prometheus(ctx string) string { return p.Contexts[ctx].Prometheus }
+
+// SetPrometheus sets the address for ctx.
+func (p *Prefs) SetPrometheus(ctx, addr string) {
+	c := p.Contexts[ctx]
+	c.Prometheus = strings.TrimSpace(addr)
+	p.Contexts[ctx] = c
 }
 
 func samePF(a, b PortForward) bool {

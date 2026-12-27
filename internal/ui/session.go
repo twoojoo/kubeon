@@ -140,6 +140,7 @@ func (s *session) connect() {
 	s.connecting, s.connErr = kctx, nil
 	// on start the cluster on screen never waits for the others
 	queue, kubeconfig := s.restoring && !s.active(), s.opts.Kubeconfig
+	promAddr := s.prefs.Prometheus(kctx)
 	go func() {
 		if queue {
 			s.App.connSlots <- struct{}{}
@@ -150,6 +151,7 @@ func (s *session) connect() {
 		}
 		var nss []string
 		if err == nil {
+			c.SetPrometheus(promAddr)
 			nss, _ = c.Namespaces()
 		}
 		s.App.post(func() {
