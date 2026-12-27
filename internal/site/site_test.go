@@ -41,6 +41,7 @@ var (
 	reCanon  = regexp.MustCompile(`<link rel="canonical" href="([^"]+)">`)
 	reLD     = regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`)
 	reLink   = regexp.MustCompile(`(?:href|src)="([^"]+)"`)
+	reSrcset = regexp.MustCompile(`srcset="([^"]+)"`)
 	reH1     = regexp.MustCompile(`<h1>`)
 	reLLMURL = regexp.MustCompile(`\]\((https?://[^)]+)\)`)
 )
@@ -129,8 +130,17 @@ func TestLinks(t *testing.T) {
 	}
 	for _, name := range pages {
 		html := read(t, dir, name)
-		for _, m := range reLink.FindAllStringSubmatch(html, -1) {
-			u := m[1]
+		links := reLink.FindAllStringSubmatch(html, -1)
+		for _, set := range reSrcset.FindAllStringSubmatch(html, -1) {
+			for _, src := range strings.Split(set[1], ",") {
+				links = append(links, []string{"", strings.Fields(src)[0]})
+			}
+		}
+		for _, m := range links {
+			u, _, _ := strings.Cut(m[1], "#")
+			if u == "" {
+				continue
+			}
 			switch {
 			case strings.HasPrefix(u, DefaultURL):
 				u = strings.TrimPrefix(u, DefaultURL)
@@ -236,8 +246,10 @@ func TestFeaturePages(t *testing.T) {
 		if len(f.Intro) == 0 || len(f.Highlights) < 3 || f.Shot == "" || f.ShotAlt == "" {
 			t.Errorf("%s: page too thin", f.Name)
 		}
-		if _, err := files.Open("static/img/" + f.Shot); err != nil {
-			t.Errorf("%s: screenshot %s missing (make site-shots): %v", f.Name, f.Shot, err)
+		for _, name := range []string{f.Shot + ".webp", f.Shot + "-1x.webp"} {
+			if _, err := files.Open("static/img/" + name); err != nil {
+				t.Errorf("%s: screenshot %s missing (make site-shots): %v", f.Name, name, err)
+			}
 		}
 	}
 }

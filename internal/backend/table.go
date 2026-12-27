@@ -430,7 +430,7 @@ func defaultSortCol(h model1.Header) string {
 	return ""
 }
 
-var tagRx = regexp.MustCompile(`\[[a-zA-Z0-9#]*:[a-zA-Z0-9#]*:[a-zA-Z]*\]|\[::\]|\[-:-:-\]`)
+var tagRx = regexp.MustCompile(`\[[a-zA-Z0-9#]*:[a-zA-Z0-9#]*:(?:[a-zA-Z]*|-)\]|\[-:-:-\]`)
 
 func stripTags(s string) string {
 	if !strings.Contains(s, "[") {

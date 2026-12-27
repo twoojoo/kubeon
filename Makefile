@@ -11,7 +11,7 @@ comma := ,
 DEV_TAGS := $(if $(GIO_TAGS),$(GIO_TAGS)$(comma))dev
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
 
-.PHONY: build build-dev run test test-int dev-up dev-down dev-up-b dev-down-b vendor-k9s \
+.PHONY: build build-dev run test test-int dev-up dev-down dev-up-b dev-down-b dev-prometheus vendor-k9s \
 	icons notices package-linux package-windows package-macos site site-shots
 
 build:
@@ -38,6 +38,10 @@ dev-up:
 dev-down:
 	./scripts/dev-cluster.sh down
 
+# optional Prometheus in the dev cluster: the usage history tests need it
+dev-prometheus:
+	./scripts/dev-cluster.sh prometheus
+
 # optional second cluster kind-kubeon-dev-b: the multi-cluster tests need it
 # (they are skipped without it)
 dev-up-b:
@@ -54,14 +58,15 @@ vendor-k9s:
 site:
 	go run ./scripts/sitegen -out dist/site
 
-# screenshots of the website (internal/site/static/img), headless, against kind
+# screenshots of the website, README animation and social preview, headless,
+# from testdata/showcase.yaml in the kind cluster
 site-shots:
-	env -u KUBECONFIG KUBEON_SITE_SHOTS=$(CURDIR)/internal/site/static/img go test -tags '$(DEV_TAGS),integration' \
-		-count=1 -timeout 600s -run TestUISiteScreenshots ./internal/ui/
+	./scripts/site-shots.sh '$(DEV_TAGS),integration'
 
 # ---- release packages (dist/) ----
 
-# icons for every package, the UI logo and the website logo, from packaging/logo-source.png
+# icons for every package, the UI logo and the website logo, from the PNGs that
+# scripts/logo-render.sh draws from the SVGs of packaging/ and docs/img/wordmark
 icons:
 	go run ./scripts/icongen -out packaging/icons
 

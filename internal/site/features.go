@@ -12,7 +12,7 @@ type Feature struct {
 	Highlights  []string
 	Notes       []string // limits and differences worth knowing
 	Keys        []keyHint
-	// Shot is a screenshot in static/img (TestUISiteScreenshots).
+	// Shot is a screenshot in static/img, without .webp (make site-shots).
 	Shot, ShotAlt string
 }
 
@@ -40,7 +40,7 @@ var features = []Feature{
 			"Every open cluster keeps its own informer caches, so memory grows with the number of clusters.",
 		},
 		Keys: []keyHint{{"Ctrl+1…9", "show an open cluster"}, {":ctx <name>", "open or show a context"}, {":ctx close", "close the cluster on screen"}},
-		Shot: "multicluster.png", ShotAlt: "Two Kubernetes clusters open in the Kubeon cluster bar",
+		Shot: "multicluster", ShotAlt: "Two Kubernetes clusters open in the Kubeon cluster bar",
 	},
 	{
 		Slug: "logs", Name: "Log viewer",
@@ -59,7 +59,7 @@ var features = []Feature{
 			"Download the stream to a file in ~/Downloads.",
 		},
 		Keys: []keyHint{{"l", "logs of the selected resource"}, {"p", "previous logs"}},
-		Shot: "logs.png", ShotAlt: "Multi-pod JSON logs of a deployment with level colors",
+		Shot: "logs", ShotAlt: "Multi-pod JSON logs of a deployment with level colors",
 	},
 	{
 		Slug: "pod-shell", Name: "Pod shell",
@@ -77,7 +77,7 @@ var features = []Feature{
 		},
 		Notes: []string{"Read-only contexts block shells: a shell can change anything inside the container."},
 		Keys:  []keyHint{{"s", "shell into the selected pod"}},
-		Shot:  "shell.png", ShotAlt: "Shell in a pod container in the Kubeon dock",
+		Shot:  "shell", ShotAlt: "Shell in a pod container in the Kubeon dock",
 	},
 	{
 		Slug: "port-forward", Name: "Port-forward manager",
@@ -98,7 +98,7 @@ var features = []Feature{
 		},
 		Notes: []string{"Port-forwards stay allowed on read-only contexts: they change nothing in the cluster (Kubernetes RBAC on pods/portforward still applies)."},
 		Keys:  []keyHint{{"Shift+F", "port-forward the selected resource"}, {":pf", "port-forward manager"}},
-		Shot:  "portforwards.png", ShotAlt: "Port-forward manager with a pinned tunnel",
+		Shot:  "portforwards", ShotAlt: "Port-forward manager with a pinned tunnel",
 	},
 	{
 		Slug: "helm", Name: "Helm releases",
@@ -115,7 +115,7 @@ var features = []Feature{
 			"Uninstall with confirmation; protected contexts require typing the release name.",
 		},
 		Keys: []keyHint{{"Enter", "release history"}, {"v", "values"}, {":helm", "open releases"}},
-		Shot: "helm.png", ShotAlt: "Helm release values next to the release list",
+		Shot: "helm", ShotAlt: "Helm release values next to the release list",
 	},
 	{
 		Slug: "xray", Name: "XRay",
@@ -131,7 +131,7 @@ var features = []Feature{
 			"Status colors per node: spot the failing pod or the missing secret at a glance.",
 		},
 		Keys: []keyHint{{"x", "XRay of the selected resource"}, {":xray deploy", "XRay of every deployment"}},
-		Shot: "xray.png", ShotAlt: "XRay dependency graph of a deployment",
+		Shot: "xray", ShotAlt: "XRay dependency graph of a deployment",
 	},
 	{
 		Slug: "yaml-editor", Name: "YAML editor",
@@ -149,7 +149,28 @@ var features = []Feature{
 			"Protected contexts ask you to type the resource name; read-only contexts block edits.",
 		},
 		Keys: []keyHint{{"y", "YAML"}, {"e", "edit"}, {"d", "describe"}},
-		Shot: "diff.png", ShotAlt: "YAML edit reviewed as a diff with a server-side dry run",
+		Shot: "diff", ShotAlt: "YAML edit reviewed as a diff with a server-side dry run",
+	},
+	{
+		Slug: "metrics", Name: "Usage history",
+		Title:       "Kubernetes metrics history from Prometheus — Kubeon",
+		Description: "CPU, memory and network history of Kubernetes pods, deployments and nodes in a desktop app, read from the Prometheus already in your cluster.",
+		Intro: []string{
+			"Open the Metrics tab of a pod, a workload or a node to see its CPU, memory and network over the last hour, six hours, day or week. The cluster overview shows the same for all the nodes.",
+			"The samples come from the Prometheus of your cluster. Kubeon finds it by the labels that the usual charts, the operator, VictoriaMetrics and Thanos put on their services, and reads it through the API server with your credentials: no tunnel to open, no URL to configure.",
+		},
+		Highlights: []string{
+			"Pods, deployments, statefulsets, daemonsets, replicasets, jobs and nodes.",
+			"Pods already replaced count in the history of their workload: a rollout doesn't cut the line.",
+			"One crosshair on every chart, with the values at that moment.",
+			"Ranges of 1 hour, 6 hours, 24 hours and 7 days, refreshed while you look.",
+			"A different service or path can be set per context in the preferences.",
+		},
+		Notes: []string{
+			"It needs a Prometheus-compatible server that collects the container metrics of the kubelet (cAdvisor), and get permission on services/proxy.",
+			"There is no query editor and there are no alerts: Grafana remains the tool for that.",
+		},
+		Shot: "metrics", ShotAlt: "CPU, memory and network history of a deployment",
 	},
 	{
 		Slug: "production-safety", Name: "Production safety",
@@ -167,7 +188,7 @@ var features = []Feature{
 			"The assistant can be disabled per context.",
 		},
 		Notes: []string{"Policies are a guard rail in the client, not a security boundary: Kubernetes RBAC remains the authority on what your credentials can do."},
-		Shot:  "protected.png", ShotAlt: "Typed confirmation of a delete on a protected context",
+		Shot:  "protected", ShotAlt: "Typed confirmation of a delete on a protected context",
 	},
 	{
 		Slug: "rbac-explorer", Name: "RBAC explorer",
@@ -183,7 +204,7 @@ var features = []Feature{
 			"who-can: every subject allowed to perform a verb on a resource.",
 			"Namespaced bindings are never applied to cluster-scoped resources, like the Kubernetes authorizer.",
 		},
-		Shot: "rbac.png", ShotAlt: "RBAC explorer with the effective rules of a subject",
+		Shot: "rbac", ShotAlt: "RBAC explorer with the effective rules of a subject",
 	},
 	{
 		Slug: "sanitizer", Name: "Sanitizer",
@@ -200,7 +221,7 @@ var features = []Feature{
 			"Security: privileged containers, host namespaces; images with floating tags; missing requests, limits and probes.",
 			"Unused config maps, secrets and claims; unbound claims; nodes not ready, under pressure or cordoned.",
 		},
-		Shot: "sanitizer.png", ShotAlt: "Sanitizer report with scores per category",
+		Shot: "sanitizer", ShotAlt: "Sanitizer report with scores per category",
 	},
 	{
 		Slug: "ai-assistant", Name: "AI assistant",
@@ -219,6 +240,6 @@ var features = []Feature{
 		},
 		Notes: []string{"Optional and off until you configure a provider. API keys can stay in environment variables; a key saved in settings is stored with mode 600."},
 		Keys:  []keyHint{{"a", "open the assistant"}, {":ai <question>", "ask from the command palette"}},
-		Shot:  "assistant.png", ShotAlt: "AI assistant proposing a change that runs only after approval",
+		Shot:  "assistant", ShotAlt: "AI assistant proposing a change that runs only after approval",
 	},
 }

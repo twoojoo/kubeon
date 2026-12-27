@@ -62,6 +62,7 @@ type Cluster struct {
 	factory *watch.Factory
 
 	pf      forwards
+	prom    promState
 	version string
 }
 

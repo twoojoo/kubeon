@@ -8,6 +8,8 @@ func TestStripTags(t *testing.T) {
 		"[green::b] ✓ [::]":     "✓",
 		"[orangered::b] × [::]": "×",
 		"nginx:[1.2]":           "nginx:[1.2]",
+		"[orange::b]stream closed: EOF for shop/checkout[::-]": "stream closed: EOF for shop/checkout",
+		"dial tcp [::1]:5432": "dial tcp [::1]:5432",
 	}
 	for in, want := range cases {
 		if got := stripTags(in); got != want {

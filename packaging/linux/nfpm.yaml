@@ -8,9 +8,9 @@ section: devel
 priority: optional
 maintainer: twoojoo <giovanni.campeol.95@gmail.com>
 description: |
-  Native Kubernetes IDE powered by the k9s engine.
-  Live resource tables, logs, shell, port-forwards, Helm, XRay, YAML editing
-  with diff review, sanitizer, RBAC explorer and an AI assistant.
+  The speed of k9s in a native Kubernetes IDE.
+  Several clusters at once, live tables, logs, shell, metrics history,
+  port-forwards, Helm, XRay, YAML editing with diff review, sanitizer, RBAC explorer and an AI assistant.
 homepage: https://github.com/twoojoo/kubeon
 license: GPL-3.0-or-later
 depends:
@@ -28,6 +28,7 @@ depends:
 # Vulkan is loaded at runtime when available (GPU backend), OpenGL ES otherwise
 recommends:
   - libvulkan1
+  - pkexec | policykit-1 # updates from the app
 overrides:
   rpm:
     depends:
@@ -44,9 +45,18 @@ overrides:
       - libXfixes
     recommends:
       - vulkan-loader
+      - polkit
 contents:
   - src: ${DIST}/linux-${ARCH}/kubeon
     dst: /usr/bin/kubeon
+  - src: packaging/linux/kubeon-update
+    dst: /usr/lib/kubeon/kubeon-update
+    file_info:
+      mode: 0755
+  - src: packaging/linux/io.github.twoojoo.kubeon.policy
+    dst: /usr/share/polkit-1/actions/io.github.twoojoo.kubeon.policy
+    file_info:
+      mode: 0644
   - src: ${DIST}/THIRD_PARTY_NOTICES.txt
     dst: /usr/share/doc/kubeon/THIRD_PARTY_NOTICES.txt
   - src: packaging/linux/kubeon.desktop

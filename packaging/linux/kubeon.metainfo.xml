@@ -4,14 +4,14 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Kubeon</name>
-  <summary>Native Kubernetes IDE powered by the k9s engine</summary>
+  <summary>The speed of k9s in a native Kubernetes IDE</summary>
   <developer id="io.github.twoojoo">
     <name>twoojoo</name>
   </developer>
   <description>
     <p>
-      Kubeon is a fast, native desktop IDE for Kubernetes: live resource tables,
-      logs, shell, port-forwards, Helm, XRay, YAML editing with diff review,
+      Kubeon is a native desktop IDE for Kubernetes built on the k9s engine: several
+      clusters at once, live tables, logs, shell, metrics history, port-forwards, Helm, XRay, YAML editing with diff review,
       cluster sanitizer, RBAC explorer and an AI assistant with read-only tools.
     </p>
   </description>

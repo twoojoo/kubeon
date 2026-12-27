@@ -54,6 +54,11 @@ case "${1:-up}" in
   kubectl)
     shift; kc "$@"
     ;;
+  prometheus)
+    # optional: usage history tests are skipped without it
+    kc apply -f "$ROOT/testdata/prometheus.yaml"
+    kc -n monitoring rollout status deploy/prometheus --timeout 240s
+    ;;
   up-b)
     if ! "$KIND" get clusters 2>/dev/null | grep -qx "$NAME_B"; then
       "$KIND" create cluster --name "$NAME_B" --kubeconfig "$KCFG" --wait 120s
@@ -61,7 +66,7 @@ case "${1:-up}" in
     "$KIND" export kubeconfig --name "$NAME_B" --kubeconfig "$KCFG"
     # kind makes the last cluster current: the default one must stay
     # kind-kubeon-dev (the other tests and "make run" open it)
-    if kubectl --kubeconfig "$KCFG" config get-contexts -o name | grep -qx "kind-$NAME"; then
+    if kubectl --kubeconfig "$KCFG" config get-contexts -o name | grep -x "kind-$NAME" >/dev/null; then # not -q: it breaks the pipe, and pipefail
       kubectl --kubeconfig "$KCFG" config use-context "kind-$NAME"
     fi
     kc_b apply -f "$ROOT/testdata/fixtures-b.yaml"
@@ -74,5 +79,5 @@ case "${1:-up}" in
   kubectl-b)
     shift; kc_b "$@"
     ;;
-  *) echo "usage: $0 up|down|kubectl ... | up-b|down-b|kubectl-b ..."; exit 1 ;;
+  *) echo "usage: $0 up|down|prometheus|kubectl ... | up-b|down-b|kubectl-b ..."; exit 1 ;;
 esac

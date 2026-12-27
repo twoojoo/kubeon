@@ -5,7 +5,9 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/widget"
+	"gioui.org/widget/material"
 
+	"github.com/twoojoo/kubeon/internal/backend"
 	"github.com/twoojoo/kubeon/internal/prefs"
 )
 
@@ -19,12 +21,18 @@ type PrefsPanel struct {
 	bmDel                                              map[string]*widget.Clickable
 	bmOpen                                             map[string]*widget.Clickable
 	scaleBtn                                           map[string]*widget.Clickable
+	prom                                               widget.Editor // address of the Prometheus, saved when valid
+	promErr                                            error
 	list                                               widget.List
 }
 
 func newPrefsPanel(a *session) *PrefsPanel {
 	p := &PrefsPanel{app: a, bmDel: map[string]*widget.Clickable{}, bmOpen: map[string]*widget.Clickable{}, scaleBtn: map[string]*widget.Clickable{}}
 	p.list.Axis = layout.Vertical
+	p.prom.SingleLine = true
+	if a.cluster != nil {
+		p.prom.SetText(a.prefs.Prometheus(a.cluster.Context))
+	}
 	return p
 }
 
@@ -83,6 +91,23 @@ func (p *PrefsPanel) Layout(gtx C) D {
 	if ctx != "" && p.roBtn.Clicked(gtx) {
 		a.prefs.SetPolicy(ctx, a.prefs.Protected(ctx), !a.prefs.ReadOnly(ctx))
 		save()
+	}
+	for {
+		ev, ok := p.prom.Update(gtx)
+		if !ok {
+			break
+		}
+		if _, ok := ev.(widget.ChangeEvent); !ok || ctx == "" {
+			continue
+		}
+		addr := p.prom.Text()
+		if p.promErr = backend.CheckPrometheusAddr(addr); p.promErr == nil {
+			a.prefs.SetPrometheus(ctx, addr)
+			a.cluster.SetPrometheus(addr)
+			a.drawer.metrics.reset()
+			a.ovw.usage.reset()
+			save()
+		}
 	}
 	if p.pfBtn.Clicked(gtx) {
 		a.openOverlay(newPortForwardPanel(a))
@@ -206,6 +231,24 @@ func (p *PrefsPanel) Layout(gtx C) D {
 					}),
 					layout.Rigid(func(gtx C) D {
 						return toggle(gtx, th, &p.roBtn, "Read-only: block edits, deletes, scaling, shells and assistant actions (port-forwards stay allowed)", a.prefs.ReadOnly(ctx))
+					}),
+					section("USAGE HISTORY (PROMETHEUS)"),
+					layout.Rigid(func(gtx C) D {
+						return rborder(gtx, pal.Border, pal.Bg, 6, func(gtx C) D {
+							gtx.Constraints.Min.X = gtx.Constraints.Max.X
+							return insetHV(10, 7).Layout(gtx, func(gtx C) D {
+								e := material.Editor(th, &p.prom, "found automatically")
+								e.Font, e.TextSize, e.Color, e.HintColor = fontMono, 12, pal.Text, pal.TextDim
+								return e.Layout(gtx)
+							})
+						})
+					}),
+					layout.Rigid(func(gtx C) D {
+						msg, c := "namespace/service:port, with a path if it has one. Read through the API server, never changed.", pal.TextDim
+						if p.promErr != nil {
+							msg, c = p.promErr.Error(), pal.Err
+						}
+						return layout.Inset{Top: 5}.Layout(gtx, func(gtx C) D { return lbl(gtx, th, fontSans, 11, c, msg) })
 					}),
 					section("PORT-FORWARDS"),
 					layout.Rigid(func(gtx C) D {

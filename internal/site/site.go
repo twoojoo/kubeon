@@ -9,18 +9,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"image"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	ttemplate "text/template"
+
+	_ "golang.org/x/image/webp"
 )
 
 const (
 	DefaultURL  = "https://twoojoo.github.io/kubeon/"
 	RepoURL     = "https://github.com/twoojoo/kubeon"
-	DownloadURL = "https://github.com/twoojoo/kubeon/releases/latest"
+	releasesURL = "https://github.com/twoojoo/kubeon/releases/latest"
 	licenseURL  = "https://www.gnu.org/licenses/gpl-3.0.html"
 )
 
@@ -59,19 +62,22 @@ type site struct {
 // data is what templates see.
 type data struct {
 	*Page
-	Base      string
-	Name      string
-	Tagline   string
-	Summary   string
-	Repo      string
-	Download  string
-	Cards     []card
-	FAQ       []faq
-	Shots     []shot
-	Features  []*FeaturePage
-	Compare   []compareRow
-	LensQA    []faq
-	JSONLD    template.HTML
+	Base     string
+	Name     string
+	Tagline  string
+	Summary  string
+	Repo     string
+	Releases string
+	Installs []install
+	Cards    []card
+	Steps    []step
+	Keycaps  []keyHint
+	FAQ      []faq
+	Shots    []shot
+	Features []*FeaturePage
+	Compare  []compareRow
+	LensQA   []faq
+	JSONLD   template.HTML
 }
 
 // Build writes the site into dir, replacing its content.
@@ -118,8 +124,8 @@ func newSite(o Options) (*site, error) {
 		}
 	}
 
-	home := &Page{Template: "index.html", Title: "Kubeon — native open-source Kubernetes IDE, Lens alternative",
-		Description: "Free, native Kubernetes IDE built on the k9s engine: live tables, logs, shell, port-forwards, Helm, XRay. No Electron. Linux, Windows, macOS."}
+	home := &Page{Template: "index.html", Title: "Kubeon: k9s speed in a native, open-source Kubernetes IDE",
+		Description: "Free, native Kubernetes IDE on the k9s engine and a Lens alternative without Electron: live tables, logs, shells, metrics, several clusters at once."}
 	home.jsonLD = []any{s.app(home, "", nil), s.website(), faqLD(homeFAQ)}
 	list := &Page{Path: "features/", Template: "features.html", Title: "Features — Kubeon Kubernetes IDE",
 		Description: "Everything Kubeon does: log viewer, pod shell, port-forward manager, Helm, XRay, YAML editing with diff, RBAC explorer, sanitizer, AI assistant.",
@@ -129,7 +135,11 @@ func newSite(o Options) (*site, error) {
 		Description: "Kubeon vs Lens Desktop: runtime, license, account, extensions, production safety, AI. What each does better, and when to pick which.",
 		Crumbs:      []Crumb{{"Kubeon vs Lens", "kubeon-vs-lens/"}}}
 	vs.jsonLD = []any{s.breadcrumbs(vs), faqLD(lensFAQ)}
-	s.pages = []*Page{home, list, vs}
+	get := &Page{Path: "download/", Template: "download.html", Title: "Download Kubeon for Linux, macOS and Windows",
+		Description: "Install or update Kubeon with one command on Linux, macOS or Windows. Free and open source, checksums verified, no administrator rights needed.",
+		Crumbs:      []Crumb{{"Download", "download/"}}}
+	get.jsonLD = []any{s.breadcrumbs(get)}
+	s.pages = []*Page{home, get, list, vs}
 	for _, f := range s.features {
 		p := &Page{Path: "features/" + f.Slug + "/", Template: "feature.html", Title: f.Title, Description: f.Description, Feature: f,
 			Crumbs: []Crumb{{"Features", "features/"}, {f.Name, "features/" + f.Slug + "/"}}}
@@ -161,8 +171,8 @@ func (s *site) app(p *Page, suffix string, featureList []string) map[string]any 
 		"operatingSystem":        "Linux, Windows 10+, macOS 12+",
 		"offers":                 map[string]any{"@type": "Offer", "price": "0", "priceCurrency": "USD"},
 		"license":                licenseURL,
-		"downloadUrl":            DownloadURL,
-		"installUrl":             DownloadURL,
+		"downloadUrl":            s.abs("download/"),
+		"installUrl":             s.abs("download/"),
 		"image":                  s.abs("img/logo.png"),
 		"screenshot":             shotURLs,
 		"isAccessibleForFree":    true,
@@ -206,7 +216,7 @@ func faqLD(qq []faq) map[string]any {
 func (s *site) render() (map[string][]byte, error) {
 	out := map[string][]byte{}
 	// rel/abs are replaced per page (template functions are resolved at execution)
-	layout, err := template.New("").Funcs(template.FuncMap{"rel": s.abs, "abs": s.abs}).ParseFS(files, "templates/layout.html")
+	layout, err := template.New("").Funcs(template.FuncMap{"rel": s.abs, "abs": s.abs, "shot": s.shot(s.abs)}).ParseFS(files, "templates/layout.html")
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +233,7 @@ func (s *site) render() (map[string][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		t = t.Funcs(template.FuncMap{"rel": rel, "abs": s.abs})
+		t = t.Funcs(template.FuncMap{"rel": rel, "abs": s.abs, "shot": s.shot(rel)})
 		if _, err := t.ParseFS(files, "templates/"+p.Template); err != nil {
 			return nil, err
 		}
@@ -286,7 +296,33 @@ func (s *site) render() (map[string][]byte, error) {
 	return out, err
 }
 
+// shot returns the template function that draws a screenshot of static/img:
+// the 2x file, the 1x one for small screens, and the size, so that pages don't
+// move while it loads. eager is for the one visible at the top of the page.
+func (s *site) shot(rel func(string) string) func(file, alt string, eager bool) (template.HTML, error) {
+	return func(file, alt string, eager bool) (template.HTML, error) {
+		f, err := files.Open("static/img/" + file + "-1x.webp")
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		c, _, err := image.DecodeConfig(f)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", file, err)
+		}
+		load := `loading="lazy"`
+		if eager {
+			load = `fetchpriority="high"`
+		}
+		small, big := rel("img/"+file+"-1x.webp"), rel("img/"+file+".webp")
+		// a detail opens the whole window
+		full := rel("img/" + strings.TrimSuffix(file, "-detail") + ".webp")
+		return template.HTML(fmt.Sprintf(`<a class="shot" href="%s"><img src="%s" srcset="%s %dw, %s %dw" sizes="(max-width: 1240px) 100vw, 1200px" width="%d" height="%d" %s alt="%s"></a>`,
+			full, small, small, c.Width, big, 2*c.Width, c.Width, c.Height, load, template.HTMLEscapeString(alt))), nil
+	}
+}
+
 func (s *site) data(p *Page, ld template.HTML) data {
-	return data{Page: p, Base: s.base, Name: name, Tagline: tagline, Summary: summary, Repo: RepoURL, Download: DownloadURL,
-		Cards: cards, FAQ: homeFAQ, Shots: shots, Features: s.features, Compare: lensRows, LensQA: lensFAQ, JSONLD: ld}
+	return data{Page: p, Base: s.base, Name: name, Tagline: tagline, Summary: summary, Repo: RepoURL, Releases: releasesURL, Installs: installs(s.base),
+		Cards: cards, Steps: steps, Keycaps: keycaps, FAQ: homeFAQ, Shots: shots, Features: s.features, Compare: lensRows, LensQA: lensFAQ, JSONLD: ld}
 }

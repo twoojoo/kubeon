@@ -43,7 +43,7 @@ jobs:
           go-version-file: go.mod
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $GIO_LINUX_DEPS xvfb mesa-utils libgl1-mesa-dri
       - name: kind cluster (.dev/kubeconfig only)
-        run: make dev-up dev-up-b
+        run: make dev-up dev-up-b dev-prometheus
       # headless Gio renders through EGL; Xvfb + Mesa llvmpipe provide it
       - run: xvfb-run -a make test-int GIO_TAGS=
       - if: always()
@@ -119,6 +119,14 @@ jobs:
           Start-Sleep -Seconds 15
           if ($p.HasExited) { throw "kubeon exited early with $($p.ExitCode)" }
           Stop-Process -Id $p.Id
+      # twice: a fresh install, then an update (of the published release)
+      - name: website install script
+        shell: powershell
+        run: |
+          1..2 | ForEach-Object { Get-Content -Raw internal/site/static/install.ps1 | Invoke-Expression }
+          $exe = "$env:LOCALAPPDATA\Programs\Kubeon\kubeon.exe"
+          if (-not (Test-Path $exe)) { throw "$exe is missing" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Kubeon.lnk")) { throw "no Start menu entry" }
       - uses: actions/upload-artifact@v4
         with:
           retention-days: 1
@@ -173,6 +181,11 @@ jobs:
           sleep 15
           kill -0 $pid || { wait $pid; echo "kubeon exited early with $?"; exit 1; }
           kill $pid
+      # twice: a fresh install, then an update (of the published release)
+      - name: website install script
+        run: |
+          for _ in 1 2; do sh < internal/site/static/install.sh; done
+          codesign --verify --verbose /Applications/Kubeon.app
       - uses: actions/upload-artifact@v4
         with:
           retention-days: 1

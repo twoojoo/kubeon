@@ -20,4 +20,5 @@ Only the latest release receives security fixes; Kubeon updates itself to it.
 
 Examples of what we want to hear about: Secret values or tokens leaking to logs, files or the AI
 provider (redaction bypasses); bypasses of read-only or protected contexts; assistant actions that run
-without confirmation; self-update installing a release not signed with the Kubeon release key.
+without confirmation; self-update installing a release not signed with the Kubeon release key;
+the `.deb`/`.rpm` update helper that runs as root.

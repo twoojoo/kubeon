@@ -2,7 +2,7 @@
 Type=Application
 Name=Kubeon
 GenericName=Kubernetes IDE
-Comment=Native Kubernetes IDE powered by the k9s engine
+Comment=The speed of k9s in a native Kubernetes IDE
 Exec=kubeon %U
 Icon=kubeon
 Terminal=false

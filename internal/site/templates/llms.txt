@@ -4,13 +4,14 @@
 
 - Free software, GNU GPL 3.0 or later; no paid edition, no account.
 - Platforms: Linux (AppImage, .deb, .rpm, .tar.gz), Windows 10+ (x64, ARM64), macOS 12+ (Apple silicon, Intel).
-- Download: {{.Download}}
+- Download: {{abs "download/"}}
 - Source code: {{.Repo}}
 - Full text of this site in one file: {{abs "llms-full.txt"}}
 
 ## Pages
 
 - [Home]({{abs ""}}): overview, screenshots, FAQ
+- [Download]({{abs "download/"}}): one command to install or update
 - [Features]({{abs "features/"}}): every feature with its keys
 - [Kubeon vs Lens]({{abs "kubeon-vs-lens/"}}): factual comparison with Lens Desktop
 
@@ -21,5 +22,5 @@
 
 ## Optional
 
-- [Releases and signature verification](https://github.com/twoojoo/kubeon#verifying-a-download): packages, SHA256SUMS signed with ed25519
+- [Releases and signature verification]({{.Repo}}/blob/main/docs/verifying-downloads.md): packages, SHA256SUMS signed with ed25519
 - [README]({{.Repo}}#readme): build from source, development

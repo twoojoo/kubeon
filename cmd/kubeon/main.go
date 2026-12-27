@@ -21,6 +21,14 @@ import (
 var version = "dev"
 
 func main() {
+	// root side of the .deb/.rpm update, run by pkexec: nothing else starts
+	if len(os.Args) > 1 && os.Args[1] == update.InstallPackageFlag {
+		if err := update.InstallPackage(os.Args[2:], version); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	attachConsole()
 	var (
 		kubeconfig = flag.String("kubeconfig", "", "path to kubeconfig (default: $KUBECONFIG or ~/.kube/config)")

@@ -1,7 +1,9 @@
 // Command icongen builds every icon file from the logo artwork
-// (packaging/logo-source.png, 1024×1024 RGBA): PNGs 16–1024 for Linux,
-// kubeon.ico (Windows) and kubeon.icns (macOS) in -out, and the tile-only
-// logo the UI draws in -ui and the website's logo and favicon in -site.
+// (packaging/logo-source.png, 1024×1024 RGBA, and the simplified drawing
+// logo-source-small.png for 32 px and less; both rendered from the SVGs next
+// to them by scripts/logo-render.sh): PNGs 16–1024 for Linux, kubeon.ico
+// (Windows) and kubeon.icns (macOS) in -out, the wordmarks the UI draws in
+// -ui, the website's logo, favicon and wordmark (from -wordmark) in -site.
 //
 //	go run ./scripts/icongen
 package main
@@ -16,6 +18,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/image/draw"
 )
@@ -25,20 +28,6 @@ func resize(src image.Image, size int) *image.NRGBA {
 	dst := image.NewNRGBA(image.Rect(0, 0, size, size))
 	draw.CatmullRom.Scale(dst, dst.Rect, src, src.Bounds(), draw.Src, nil)
 	return dst
-}
-
-// tileBounds is the opaque part of the artwork (the rounded tile).
-func tileBounds(img image.Image) image.Rectangle {
-	b := img.Bounds()
-	r := image.Rectangle{Min: b.Max, Max: b.Min}
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			if _, _, _, a := img.At(x, y).RGBA(); a > 0x8000 {
-				r = r.Union(image.Rect(x, y, x+1, y+1))
-			}
-		}
-	}
-	return r
 }
 
 func encode(img image.Image) []byte {
@@ -90,21 +79,31 @@ func writeICNS(path string, pngs map[int][]byte) error {
 	return os.WriteFile(path, b.Bytes(), 0o644)
 }
 
+func readPNG(path string) image.Image {
+	f, err := os.Open(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return img
+}
+
+// smallMax is the largest size drawn from the simplified artwork.
+const smallMax = 32
+
 func main() {
 	src := flag.String("src", "packaging/logo-source.png", "1024×1024 logo artwork")
+	srcSmall := flag.String("src-small", "packaging/logo-source-small.png", "1024×1024 simplified artwork for small sizes")
+	wordmark := flag.String("wordmark", "docs/img/wordmark", "directory of the wordmark SVGs and PNGs")
 	out := flag.String("out", "packaging/icons", "output directory")
 	ui := flag.String("ui", "internal/ui/assets", "UI assets directory")
 	site := flag.String("site", "internal/site/static/img", "website images directory")
 	flag.Parse()
-	f, err := os.Open(*src)
-	if err != nil {
-		log.Fatal(err)
-	}
-	art, err := png.Decode(f)
-	f.Close()
-	if err != nil {
-		log.Fatal(err)
-	}
+	art, small := readPNG(*src), readPNG(*srcSmall)
 	for _, d := range []string{*out, *ui, *site} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			log.Fatal(err)
@@ -113,7 +112,11 @@ func main() {
 	sizes := []int{16, 24, 32, 48, 64, 128, 256, 512, 1024}
 	pngs := map[int][]byte{}
 	for _, s := range sizes {
-		pngs[s] = encode(resize(art, s))
+		from := art
+		if s <= smallMax {
+			from = small
+		}
+		pngs[s] = encode(resize(from, s))
 		if err := os.WriteFile(filepath.Join(*out, fmt.Sprintf("kubeon-%d.png", s)), pngs[s], 0o644); err != nil {
 			log.Fatal(err)
 		}
@@ -124,22 +127,34 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	for _, name := range []string{"kubeon-on-dark.svg", "kubeon-on-light.svg"} {
+		b, err := os.ReadFile(filepath.Join(*wordmark, name))
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(*site, name), b, 0o644); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if err := writeICO(filepath.Join(*out, "kubeon.ico"), []int{16, 24, 32, 48, 64, 128, 256}, pngs); err != nil {
 		log.Fatal(err)
 	}
 	if err := writeICNS(filepath.Join(*out, "kubeon.icns"), pngs); err != nil {
 		log.Fatal(err)
 	}
-	// UI: the tile without the transparent safe-area margin, sized for
-	// HiDPI title bars (24dp at up to ~4x) and the welcome screen
-	tile := image.NewNRGBA(image.Rect(0, 0, 0, 0))
-	if sub, ok := art.(interface {
-		SubImage(image.Rectangle) image.Image
-	}); ok {
-		t := sub.SubImage(tileBounds(art))
-		tile = resize(t, 512) // the UI scales it down per size (internal/ui/logo.go)
-	}
-	if err := os.WriteFile(filepath.Join(*ui, "logo.png"), encode(tile), 0o644); err != nil {
-		log.Fatal(err)
+	// UI: wordmarks of the title bar (simplified at 1x) and the welcome
+	// screen; the UI scales them down per size (internal/ui/logo.go)
+	for _, name := range []string{"on-dark", "on-light", "small-on-dark", "small-on-light"} {
+		img := readPNG(filepath.Join(*wordmark, "kubeon-"+name+".png"))
+		b := img.Bounds()
+		w := 1200
+		if strings.HasPrefix(name, "small-") {
+			w = 480
+		}
+		dst := image.NewNRGBA(image.Rect(0, 0, w, w*b.Dy()/b.Dx()))
+		draw.CatmullRom.Scale(dst, dst.Rect, img, b, draw.Src, nil)
+		if err := os.WriteFile(filepath.Join(*ui, "wordmark-"+name+".png"), encode(dst), 0o644); err != nil {
+			log.Fatal(err)
+		}
 	}
 }

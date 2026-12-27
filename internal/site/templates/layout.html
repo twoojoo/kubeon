@@ -6,7 +6,9 @@
 <title>{{.Title}}</title>
 <meta name="description" content="{{.Description}}">
 {{if eq .Path "404.html"}}<meta name="robots" content="noindex">{{else}}<link rel="canonical" href="{{abs .Path}}">{{end}}
-<meta name="theme-color" content="#1e2124">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#14181b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f9fb" media="(prefers-color-scheme: light)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="{{.Name}}">
 <meta property="og:title" content="{{.Title}}">
@@ -21,26 +23,31 @@
 <link rel="icon" type="image/png" sizes="32x32" href="{{rel "img/favicon-32.png"}}">
 <link rel="apple-touch-icon" href="{{rel "img/logo.png"}}">
 <link rel="alternate" type="text/plain" title="llms.txt" href="{{rel "llms.txt"}}">
+<link rel="preload" as="font" type="font/woff2" href="{{rel "fonts/chakra-petch.woff2"}}" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="{{rel "fonts/red-hat-text.woff2"}}" crossorigin>
 <link rel="stylesheet" href="{{rel "style.css"}}">
 {{.JSONLD}}</head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="{{rel ""}}"><img src="{{rel "img/logo-64.png"}}" width="32" height="32" alt=""> Kubeon</a>
-  <nav>
+  <a class="brand" href="{{rel ""}}"><picture><source srcset="{{rel "img/kubeon-on-light.svg"}}" media="(prefers-color-scheme: light)"><img src="{{rel "img/kubeon-on-dark.svg"}}" width="132" height="28" alt="Kubeon"></picture></a>
+  <nav aria-label="Site">
     <a href="{{rel "features/"}}">Features</a>
     <a href="{{rel "kubeon-vs-lens/"}}">vs Lens</a>
     <a href="{{.Repo}}">GitHub</a>
-    <a class="btn small" href="{{.Download}}">Download</a>
+    <a class="btn" href="{{rel "download/"}}">Download</a>
   </nav>
 </header>
-{{if .Crumbs}}<nav class="crumbs" aria-label="Breadcrumb"><a href="{{rel ""}}">Home</a>{{range .Crumbs}} › <a href="{{rel .Path}}">{{.Name}}</a>{{end}}</nav>{{end}}
-<main>
+<main id="main">
+{{if .Crumbs}}<nav class="crumbs" aria-label="Breadcrumb"><a href="{{rel ""}}">Home</a>{{range .Crumbs}} <span aria-hidden="true">/</span> <a href="{{rel .Path}}">{{.Name}}</a>{{end}}</nav>{{end}}
 {{template "content" .}}
 </main>
 <footer>
-  <p>{{.Name}} is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU GPL 3.0 or later</a>.
-  <a href="{{.Repo}}">Source code</a> · <a href="{{.Download}}">Releases</a> · <a href="{{rel "features/"}}">Features</a> · <a href="{{rel "kubeon-vs-lens/"}}">Kubeon vs Lens</a> · <a href="{{rel "llms.txt"}}">llms.txt</a></p>
-  <p class="muted">Kubernetes is a registered trademark of the Linux Foundation. Lens, Helm and other names are trademarks of their respective owners. Kubeon is not affiliated with them.</p>
+  <div class="wrap">
+  <p><a href="{{rel "download/"}}">Download</a> <a href="{{rel "features/"}}">Features</a> <a href="{{rel "kubeon-vs-lens/"}}">Kubeon vs Lens</a> <a href="{{.Repo}}">Source code</a> <a href="{{.Releases}}">Releases</a> <a href="{{rel "llms.txt"}}">llms.txt</a></p>
+  <p>{{.Name}} is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU GPL 3.0 or later</a>. It embeds the engine of <a href="https://k9scli.io">k9s</a> and is not affiliated with its authors.
+  Kubernetes is a registered trademark of the Linux Foundation. Lens, Helm and other names are trademarks of their respective owners.</p>
+  </div>
 </footer>
 </body>
 </html>
