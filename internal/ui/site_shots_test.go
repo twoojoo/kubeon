@@ -16,9 +16,9 @@ import (
 	"github.com/twoojoo/kubeon/internal/backend"
 )
 
-// TestUISiteScreenshots renders the screenshots of the website
-// (internal/site/static/img) against the kind cluster. It runs only with
-// KUBEON_SITE_SHOTS=<dir> (make site-shots).
+// TestUISiteScreenshots renders the screenshots of the website at 2x against
+// the kind cluster, from the workloads of testdata/showcase.yaml. It runs only
+// with KUBEON_SITE_SHOTS=<dir> (make site-shots).
 func TestUISiteScreenshots(t *testing.T) {
 	out := os.Getenv("KUBEON_SITE_SHOTS")
 	if out == "" {
@@ -33,11 +33,18 @@ func TestUISiteScreenshots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := newHarness(t, Options{Namespace: "demo", Resource: "po"})
+	h := newHarness(t, Options{Namespace: "shop", Resource: "po"})
 	h.dir = out
+	h.setWindow(1240, 760, 2)
 	a := h.a
-	selectRow(t, h, "demo/web-")
-	h.settle(500 * time.Millisecond)
+	h.connected(a)
+	h.settle(9 * time.Second) // the "Connected" message leaves the status bar
+	selectRow(t, h, "shop/checkout-")
+	h.waitFor("the crash", func() bool {
+		r, ok := a.view.selected()
+		return ok && strings.Contains(strings.Join(r.Cells, " "), "CrashLoopBackOff")
+	})
+	h.settle(300 * time.Millisecond)
 	h.shot("pods")
 
 	// light theme on the same table
@@ -46,15 +53,29 @@ func TestUISiteScreenshots(t *testing.T) {
 	h.shot("light")
 	a.toggleTheme()
 
+	// why it crashes: the logs of the previous container
+	h.press("P")
+	h.waitFor("previous logs", func() bool {
+		if len(a.dock.tabs) == 0 {
+			return false
+		}
+		lv, _ := a.dock.tabs[len(a.dock.tabs)-1].(*LogView)
+		return lv != nil && lv.count() >= 4
+	})
+	h.settle(400 * time.Millisecond)
+	h.shot("previous")
+	a.dock.closeAll()
+
 	// protected context: typed confirmation of a delete
 	ctx := a.cluster.Context
 	a.prefs.SetPolicy(ctx, true, false)
+	selectRow(t, h, "shop/postgres-0")
 	h.frame()
 	a.view.confirmDelete()
 	if _, ok := a.overlay.(*Confirm); !ok {
 		t.Fatalf("no confirmation: %T", a.overlay)
 	}
-	h.typeText("web")
+	h.typeText("postg")
 	h.settle(300 * time.Millisecond)
 	h.shot("protected")
 	h.press(key.NameEscape)
@@ -62,10 +83,12 @@ func TestUISiteScreenshots(t *testing.T) {
 	a.prefs.SetPolicy(ctx, false, false)
 
 	// shell in a web pod
+	selectRow(t, h, "shop/web-")
 	h.press("S")
-	h.waitFor("shell picker", func() bool { _, ok := a.overlay.(*Picker); return ok })
-	h.press(key.NameReturn)
 	h.waitFor("shell", func() bool {
+		if len(a.dock.tabs) == 0 {
+			return false
+		}
 		tm, ok := a.dock.tabs[len(a.dock.tabs)-1].(*Terminal)
 		return ok && tm.sess != nil
 	})
@@ -78,7 +101,15 @@ func TestUISiteScreenshots(t *testing.T) {
 
 	// multi-pod JSON logs of a deployment
 	a.openResource("apps/v1/deployments")
-	selectRow(t, h, "demo/jsonlog")
+	selectRow(t, h, "shop/catalog")
+
+	// usage history of a deployment
+	a.view.details(tabMetrics)
+	h.waitFor("samples", func() bool { u := a.drawer.metrics; return u.hist != nil && !u.hist.Empty() })
+	h.settle(300 * time.Millisecond)
+	h.shot("metrics")
+	a.drawer.close()
+
 	h.press("L")
 	h.waitFor("json logs", func() bool {
 		if len(a.dock.tabs) == 0 {
@@ -92,8 +123,8 @@ func TestUISiteScreenshots(t *testing.T) {
 	a.dock.closeAll()
 
 	// port-forward manager with a pinned tunnel
-	selectRow(t, h, "demo/web")
-	pf, err := a.cluster.PortForward("apps/v1/deployments", "demo/web", 0, 8080)
+	selectRow(t, h, "shop/web")
+	pf, err := a.cluster.PortForward("apps/v1/deployments", "shop/web", 0, 8080)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +134,7 @@ func TestUISiteScreenshots(t *testing.T) {
 	row := panel.rows[0]
 	h.gtxForTest().Execute(key.FocusCmd{Tag: &row.name})
 	h.frame()
-	h.typeText("web (demo)")
+	h.typeText("storefront")
 	row.pin.Click()
 	h.settle(300 * time.Millisecond)
 	h.shot("portforwards")
@@ -120,32 +151,27 @@ func TestUISiteScreenshots(t *testing.T) {
 
 	// assistant with a proposal waiting for approval
 	three := int32(3)
+	a.openResource("apps/v1/deployments")
+	selectRow(t, h, "shop/catalog")
 	h.press("A")
-	a.ai.add(&chatItem{kind: chatUser, text: "Is web healthy? Make sure it keeps 3 replicas."})
-	a.ai.add(&chatItem{kind: chatTool, tool: &ai.ToolRun{ID: "t1", Name: "describe_resource", Args: "kind=deploy name=web", Output: "Replicas: 3 desired | 3 available", Duration: 420 * time.Millisecond}})
-	a.ai.add(&chatItem{kind: chatAssistant, text: "The deployment **web** runs `3/3` replicas and its rollout is complete.\n\n- no warning events\n- readiness probes pass\n\nI can pin the replica count:"})
-	a.ai.add(&chatItem{kind: chatProposal, cluster: a.cluster, prop: &ai.Proposal{Action: "scale", Kind: "deploy", GVR: "apps/v1/deployments", Name: "web", Namespace: "demo", Replicas: &three, Reason: "Keep 3 replicas for availability."}})
+	a.ai.add(&chatItem{kind: chatUser, text: "Is catalog healthy? It should run 3 replicas."})
+	a.ai.add(&chatItem{kind: chatTool, tool: &ai.ToolRun{ID: "t1", Name: "describe_resource", Args: "kind=deploy name=catalog", Output: "Replicas: 2 desired | 2 available", Duration: 420 * time.Millisecond}})
+	a.ai.add(&chatItem{kind: chatAssistant, text: "**catalog** runs `2/2` replicas and its rollout is complete, but it is one short of the three you want.\n\n- no warning events\n- no restarts"})
+	a.ai.add(&chatItem{kind: chatProposal, cluster: a.cluster, prop: &ai.Proposal{Action: "scale", Kind: "deploy", GVR: "apps/v1/deployments", Name: "catalog", Namespace: "shop", Replicas: &three, Reason: "Run 3 replicas."}})
 	h.settle(300 * time.Millisecond)
 	h.shot("assistant")
 	a.ai.open = false
 
-	// YAML edit reviewed as a diff (not applied)
-	a.openResource("v1/configmaps")
-	selectRow(t, h, "demo/settings")
+	// YAML edit reviewed as a diff (not applied): the typo that breaks checkout
+	selectRow(t, h, "shop/checkout")
 	a.view.details(tabYAML)
-	h.waitFor("yaml", func() bool { return a.drawer.open && len(a.drawer.yamlV.lines) > 5 })
+	h.waitFor("yaml", func() bool { return a.drawer.open && !a.drawer.loading && len(a.drawer.yamlV.lines) > 5 })
 	a.view.edit()
 	h.frame()
-	a.drawer.yaml.SetText(strings.Replace(a.drawer.yaml.Text(), "level: debug", "level: info", 1))
+	a.drawer.yaml.SetText(strings.Replace(a.drawer.yaml.Text(), "value: postgre.shop.svc", "value: postgres.shop.svc", 1))
 	h.frame()
 	h.frame()
-	a.drawer.saveBtn.Click()
-	h.frame()
-	r, ok := a.overlay.(*DiffReview)
-	if !ok {
-		t.Fatalf("expected diff review, got %T", a.overlay)
-	}
-	h.waitFor("dry run", func() bool { return r.dry != "running" })
+	reviewEdit(t, h)
 	h.settle(300 * time.Millisecond)
 	h.shot("diff")
 	a.overlay = nil
@@ -155,6 +181,7 @@ func TestUISiteScreenshots(t *testing.T) {
 
 	// helm values
 	installChart(t, a.opts.Kubeconfig)
+	a.ns = "demo"
 	a.openResource(backend.HelmGVR)
 	selectRow(t, h, "demo/ui-rel")
 	h.press("V")
@@ -162,6 +189,7 @@ func TestUISiteScreenshots(t *testing.T) {
 	h.settle(300 * time.Millisecond)
 	h.shot("helm")
 	h.press(key.NameEscape)
+	a.ns = "shop"
 
 	// sanitizer
 	a.openResource(sanitizerPage)
@@ -180,7 +208,7 @@ func TestUISiteScreenshots(t *testing.T) {
 	}
 	a.rbac.verb.SetText("get")
 	a.rbac.res.SetText("pods")
-	a.rbac.ns.SetText("demo")
+	a.rbac.ns.SetText("shop")
 	a.rbac.check()
 	h.waitFor("sar", func() bool { return a.rbac.sar != "…" })
 	h.settle(300 * time.Millisecond)
@@ -188,7 +216,9 @@ func TestUISiteScreenshots(t *testing.T) {
 
 	// overview last: its warning list follows the crasher pod
 	a.openResource(overviewGVR)
-	h.waitFor("overview", func() bool { return a.ovw.data != nil && len(a.ovw.data.Warnings) > 0 })
+	h.waitFor("overview", func() bool {
+		return a.ovw.data != nil && len(a.ovw.data.Warnings) > 0 && a.ovw.usage.hist != nil && !a.ovw.usage.hist.Empty()
+	})
 	h.settle(500 * time.Millisecond)
 	h.shot("overview")
 
@@ -200,9 +230,22 @@ func TestUISiteScreenshots(t *testing.T) {
 	a.openCluster(ctxB)
 	b := a.App.cur
 	h.connected(b)
-	b.ns = "demo"
+	b.ns = "shop"
 	b.openResource("v1/pods")
 	h.waitFor("pods of B", func() bool { return b.view.snap != nil && len(b.view.snap.Rows) > 0 })
 	h.settle(300 * time.Millisecond)
 	h.shot("multicluster")
+}
+
+// reviewEdit saves the edited YAML up to the review of the change.
+func reviewEdit(t *testing.T, h *harness) *DiffReview {
+	t.Helper()
+	h.a.drawer.saveBtn.Click()
+	h.frame()
+	r, ok := h.a.overlay.(*DiffReview)
+	if !ok {
+		t.Fatalf("expected diff review, got %T", h.a.overlay)
+	}
+	h.waitFor("dry run", func() bool { return r.dry != "running" })
+	return r
 }

@@ -1,0 +1,130 @@
+# A small shop for the screenshots and the animation of the website and of the
+# README (make site-shots). checkout crashes: its database host has a typo.
+apiVersion: v1
+kind: Namespace
+metadata: {name: shop}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: shop-scripts, namespace: shop}
+data:
+  # load that rises and falls, with requests to the web service
+  work.sh: |
+    i=0
+    while true; do
+      t=$(( $(date +%s) % 900 )); [ $t -gt 450 ] && t=$((900 - t))
+      n=0; while [ $n -lt $(( (t + 60) * WORK )) ]; do n=$((n+1)); done
+      r=0; while [ $r -lt $((1 + t / 90)) ]; do wget -q -O /dev/null http://web/ ; r=$((r+1)); done
+      lvl=info; msg="request handled"; [ $((i % 11)) -eq 7 ] && { lvl=warn; msg="slow upstream response"; }
+      echo "{\"level\":\"$lvl\",\"msg\":\"$msg\",\"route\":\"$ROUTE\",\"status\":200,\"latency_ms\":$((t % 83 + 9))}"
+      i=$((i+1)); sleep 1
+    done
+  checkout.sh: |
+    echo "{\"level\":\"info\",\"msg\":\"checkout 2.4.1 starting\",\"port\":8080}"
+    echo "{\"level\":\"info\",\"msg\":\"connecting to database\",\"host\":\"$DATABASE_HOST\"}"
+    if [ "$DATABASE_HOST" != postgres.shop.svc ]; then
+      echo "{\"level\":\"error\",\"msg\":\"lookup $DATABASE_HOST: no such host\",\"attempt\":1}"
+      echo "{\"level\":\"fatal\",\"msg\":\"can't reach the database, giving up\"}"
+      exit 1
+    fi
+    echo "{\"level\":\"info\",\"msg\":\"database ready, serving\"}"
+    exec sh /scripts/work.sh
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: shop}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: busybox:1.36
+          command: ["sh", "-c", "mkdir -p /www && head -c 6000 /dev/zero | tr '\\0' x > /www/index.html && exec httpd -f -p 8080 -h /www"]
+          ports: [{name: http, containerPort: 8080}]
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {memory: 64Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web, namespace: shop}
+spec: {selector: {app: web}, ports: [{name: http, port: 80, targetPort: http}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: catalog, namespace: shop}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: catalog}}
+  template:
+    metadata: {labels: {app: catalog}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: catalog
+          image: busybox:1.36
+          command: ["sh", "/scripts/work.sh"]
+          env: [{name: WORK, value: "60"}, {name: ROUTE, value: /api/products}]
+          resources: {requests: {cpu: 100m, memory: 32Mi}, limits: {cpu: 300m, memory: 64Mi}}
+          volumeMounts: [{name: scripts, mountPath: /scripts}]
+      volumes: [{name: scripts, configMap: {name: shop-scripts}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cart, namespace: shop}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: cart}}
+  template:
+    metadata: {labels: {app: cart}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: cart
+          image: busybox:1.36
+          command: ["sh", "/scripts/work.sh"]
+          env: [{name: WORK, value: "20"}, {name: ROUTE, value: /api/cart}]
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
+          volumeMounts: [{name: scripts, mountPath: /scripts}]
+      volumes: [{name: scripts, configMap: {name: shop-scripts}}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres, namespace: shop}
+spec:
+  serviceName: postgres
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: postgres
+          image: busybox:1.36
+          command: ["sh", "-c", "echo database system is ready to accept connections; exec sleep infinity"]
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 128Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: checkout, namespace: shop}
+spec:
+  strategy: {type: Recreate} # breaking it again must leave no healthy pod
+  replicas: 1
+  selector: {matchLabels: {app: checkout}}
+  template:
+    metadata: {labels: {app: checkout}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: checkout
+          image: busybox:1.36
+          command: ["sh", "/scripts/checkout.sh"]
+          env:
+            - {name: DATABASE_HOST, value: postgre.shop.svc}
+            - {name: WORK, value: "10"}
+            - {name: ROUTE, value: /api/checkout}
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
+          volumeMounts: [{name: scripts, mountPath: /scripts}]
+      volumes: [{name: scripts, configMap: {name: shop-scripts}}]
