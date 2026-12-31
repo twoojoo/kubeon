@@ -88,6 +88,10 @@ The [reference](docs/reference.md) has the details of each.
 | Price | free | free tier + paid plans | free | free | free |
 | Account | none | Lens ID | none | none | none |
 
+Lens Desktop checked on 2026-12-31 ([pricing](https://lenshq.io/pricing), [docs](https://docs.lenshq.io/)).
+Lens is a trademark of Mirantis, Inc. Kubeon is an independent project, not affiliated with, endorsed by or
+sponsored by Mirantis. Other product names belong to their respective owners.
+
 ## Build from source
 
 ```sh

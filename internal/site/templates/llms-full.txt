@@ -19,10 +19,12 @@ Website: {{abs ""}} · Download: {{abs "download/"}} · Source: {{.Repo}} · Lic
 
 Source: {{abs "kubeon-vs-lens/"}}
 
-| Topic | Kubeon | Lens Desktop |
-|---|---|---|
+Lens column checked on {{.LensChecked}}. Lens is a trademark of Mirantis, Inc.; Kubeon is not affiliated with it.
+
+| Topic | Kubeon | Lens Desktop | Source |
+|---|---|---|---|
 {{- range .Compare}}
-| {{.Topic}} | {{.Kubeon}} | {{.Other}} |
+| {{.Topic}} | {{.Kubeon}} | {{.Other}} | {{.Source}} |
 {{- end}}
 {{range .LensQA}}
 **{{.Q}}**

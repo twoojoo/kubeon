@@ -413,7 +413,7 @@ func (v *ResourceView) layoutBulkBar(gtx C) D {
 	rw := !a.readOnly()
 	items := []layout.FlexChild{
 		layout.Rigid(func(gtx C) D {
-			return badge(gtx, th, fmt.Sprintf("%d selected", len(ids)), pal.OnAccent, pal.Accent)
+			return badge(gtx, th, fmt.Sprintf("%d selected", len(ids)), pal.OnPrimary, pal.Primary)
 		}),
 		layout.Rigid(layout.Spacer{Width: 8}.Layout),
 		layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &b.clear, icClear, "Clear", pal.TextDim, colorNRGBA{}) }),

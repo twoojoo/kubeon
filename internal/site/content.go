@@ -100,28 +100,38 @@ var shots = []shot{
 	{"light.webp", "Kubeon with the light theme"},
 }
 
-// Kubeon vs Lens. Keep it factual: what each has, no benchmarks.
-type compareRow struct{ Topic, Kubeon, Other string }
+// Kubeon vs Lens. Comparative claims must stay objective and verifiable: only
+// what the vendor documents, each row with its source; "not documented" is not
+// "not available". Recheck the sources and update lensChecked when editing.
+const lensChecked = "2026-12-31"
+
+type compareRow struct{ Topic, Kubeon, Other, Source string }
+
+const (
+	lensPricing = "https://lenshq.io/pricing"
+	lensHome    = "https://lenshq.io/"
+	lensDocs    = "https://docs.lenshq.io/"
+)
 
 var lensRows = []compareRow{
-	{"Runtime", "Native Go binary, GPU-rendered UI", "Electron (Chromium + Node.js)"},
-	{"License", "GPL-3.0-or-later, single free edition", "Proprietary; free tier and paid subscriptions"},
-	{"Account", "None", "Lens ID sign-in"},
-	{"Engine", "k9s renderers and informers, k9s filters and keys", "Own engine"},
-	{"Logs", "Multi-pod streams with per-pod tags, JSON pretty-print, level filter, download", "Pod logs viewer"},
-	{"Port-forwards", "Named, pinned tunnels reopened on connect, following the resource", "Port-forward list"},
-	{"Production safety", "Protected contexts (typed confirmation) and read-only contexts", "Relies on Kubernetes RBAC"},
-	{"Cluster checks", "Sanitizer (failing pods, missing references, services without endpoints…) and RBAC explorer", "Depends on version and plan"},
-	{"Metrics", "CPU, memory and network history of pods, workloads and nodes, from an existing Prometheus", "Built-in metrics charts; can install Prometheus for you"},
-	{"Extensions", "Not available", "Extension API"},
-	{"Updates", "Built-in, signed (ed25519) self-update", "Built-in updater"},
+	{"Runtime", "Native Go binary, GPU-rendered UI", "Electron", lensDocs + "faq/technical-faq/"},
+	{"License", "GPL-3.0-or-later, single free edition", "Proprietary; free Personal plan with eligibility limits, paid plans", lensPricing},
+	{"Account", "None", "Lens ID to activate; offline activation on Enterprise", lensDocs + "k8slens/getting-started/activate-lens-desktop/"},
+	{"Logs", "Multi-pod streams with per-pod tags, JSON pretty-print, level filter, download", "Single pod or whole deployment; search filter, timestamps, previous container, download", lensDocs + "k8slens/using-lens/log-options/"},
+	{"Port-forwards", "Named, pinned tunnels reopened on connect, following the resource", "List of sessions: open in browser, edit, stop, delete", lensDocs + "k8slens/cluster/use-port-forwarding/"},
+	{"Access and safety", "Follows Kubernetes RBAC; protected contexts (typed confirmation) and read-only contexts", "Follows Kubernetes RBAC", lensHome},
+	{"Cluster checks", "Sanitizer (failing pods, missing references, services without endpoints…) and RBAC explorer; no vulnerability scanning", "Security Center: vulnerability reports for images, resources and roles (paid plans)", lensDocs + "k8slens/security-center/"},
+	{"Metrics", "CPU, memory and network history of pods, workloads and nodes, from an existing Prometheus", "metrics-server or Prometheus, next to the workloads", lensHome},
+	{"AI", "Built-in assistant with your own provider or a local model; changes run after approval", "Ask AI: connects your AI coding agent to the cluster (paid plans)", lensDocs + "k8slens/ask-ai/"},
+	{"Extensions", "Not available", "Available (paid plans)", lensPricing},
+	{"Updates", "Built-in, signed (ed25519) self-update", "Automatic for the exe, dmg and AppImage packages", lensDocs + "k8slens/getting-started/install-lens/"},
 }
 
 var lensFAQ = []faq{
 	{"Is Kubeon a drop-in replacement for Lens?",
 		"For everyday work (browse resources, logs, shells, port-forwards, Helm, editing YAML) yes. If you rely on Lens extensions, on its wider set of metrics charts or on team features, Lens is still the better tool."},
 	{"Why choose a native Kubernetes client over Lens?",
-		"Kubeon starts as a single native process without a browser engine, needs no account and no network access besides your clusters, and keeps large tables responsive with virtualized rows."},
+		"Kubeon starts as a single native process without a browser engine, needs no account, and keeps large tables responsive with virtualized rows."},
 	{"I use k9s in the terminal: why Kubeon?",
 		"Kubeon keeps the k9s engine, columns and keys and adds a desktop UI: mouse, tabs, multi-pod log viewer, YAML editing with a diff, a graph view for XRay, protected contexts and an assistant."},
 	{"Can I keep using my kubeconfig and credential plugins?",

@@ -348,7 +348,7 @@ func pill(gtx C, th *material.Theme, txt string, c colorNRGBA) D {
 	})
 }
 
-// avatar draws a Lens-style colored square with the cluster initials.
+// avatar draws a colored square with the cluster initials.
 func avatar(gtx C, th *material.Theme, name string, size unit.Dp) D {
 	return avatarText(gtx, th, name, initials(name), size)
 }
@@ -363,7 +363,10 @@ func avatarText(gtx C, th *material.Theme, name, ini string, size unit.Dp) D {
 	if h < 0 {
 		h = -h
 	}
-	cols := []uint32{0x3d90ce, 0x8e5bd6, 0x2f9e72, 0xd2793a, 0xc94f6d, 0x3aa6b9}
+	cols := []uint32{0x92a5c8, 0xaa9dc3, 0x87b099, 0xbf9d82, 0xc4979d, 0x7bafb2}
+	if pal.Light {
+		cols = []uint32{0x4f6997, 0x705e90, 0x3b7759, 0x8b5d37, 0x91555e, 0x1d777b}
+	}
 	fillRRect(gtx, rgb(cols[h%len(cols)]), image.Rect(0, 0, s, s), gtx.Dp(6))
 	g := gtx
 	g.Constraints = layout.Exact(image.Pt(s, s))

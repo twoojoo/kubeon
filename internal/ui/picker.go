@@ -235,7 +235,7 @@ func (p *Picker) Layout(gtx C) D {
 								layout.Flexed(1, layout.Spacer{}.Layout),
 								layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &p.cancelBtn, nil, "Cancel", pal.Text, pal.Hover) }),
 								layout.Rigid(layout.Spacer{Width: 8}.Layout),
-								layout.Rigid(func(gtx C) D { return button(gtx, th, &p.okBtn, p.okLabel, pal.Accent) }),
+								layout.Rigid(func(gtx C) D { return button(gtx, th, &p.okBtn, p.okLabel, pal.Primary) }),
 							)
 						})
 					}),
@@ -544,7 +544,7 @@ func (c *Confirm) Layout(gtx C) D {
 								}),
 								layout.Rigid(layout.Spacer{Width: 8}.Layout),
 								layout.Rigid(func(gtx C) D {
-									col := pal.Accent
+									col := pal.Primary
 									if c.danger {
 										col = pal.Err
 									}

@@ -327,7 +327,7 @@ func (v *RBACView) layoutQuery(gtx C) D {
 				if v.who {
 					txt = "Find subjects"
 				}
-				return pillButton(gtx, th, &v.checkBtn, icSearch, txt, pal.OnAccent, pal.Accent)
+				return pillButton(gtx, th, &v.checkBtn, icSearch, txt, pal.OnPrimary, pal.Primary)
 			}),
 			layout.Rigid(layout.Spacer{Width: 14}.Layout),
 			layout.Flexed(1, func(gtx C) D {
