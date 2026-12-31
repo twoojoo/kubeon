@@ -1,4 +1,4 @@
-// Command kubeon is a native Kubernetes IDE (Lens-like) powered by the k9s engine.
+// Command kubeon is a native Kubernetes IDE powered by the k9s engine.
 package main
 
 import (

@@ -4,7 +4,7 @@ Everything Kubeon does, area by area. `?` or F1 in the app lists every shortcut.
 
 | Area | What |
 |---|---|
-| Navigation | Lens-like sidebar (Workloads, Config, Network, Storage, Access Control, CRDs by group), context & namespace pickers |
+| Navigation | Sidebar by area (Workloads, Config, Network, Storage, Access Control, CRDs by group), context & namespace pickers |
 | Multi-cluster | Several clusters open at once in a bar on the left edge (click, Ctrl+1…9, `ctx <name>`, `+`): each keeps its own tabs, namespace, dock and assistant chat. Clusters off screen stay connected — shells, logs, tunnels and health notifications keep running, only their tables pause. Open clusters are restored on the next start, pinned tunnels included (`--context` opens just that one); right-click an icon to reconnect or close it |
 | Tables | k9s renderers/colorers, live informer updates, virtualized rows (2k rows ≈ 3 ms/frame), click-to-sort, k9s filters (regex, `-f` fuzzy, `!` inverse, `-l` labels), wide mode |
 | Details | Drawer with overview, metrics, describe and YAML; in-place edit with a diff and a server-side dry run before applying |

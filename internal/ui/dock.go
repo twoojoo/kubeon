@@ -22,7 +22,7 @@ type dockTab interface {
 	Focused(gtx C) bool
 }
 
-// Dock is Lens' bottom panel hosting log and terminal tabs.
+// Dock is the bottom panel hosting log and terminal tabs.
 type Dock struct {
 	app     *session
 	tabs    []dockTab

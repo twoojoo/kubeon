@@ -270,11 +270,11 @@ func (r *DiffReview) Layout(gtx C) D {
 						layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &r.cancelBtn, nil, "Back", pal.Text, pal.Hover) }),
 						layout.Rigid(layout.Spacer{Width: 8}.Layout),
 						layout.Rigid(func(gtx C) D {
-							c := pal.Accent
+							fg, c := pal.OnPrimary, pal.Primary
 							if r.dry != "ok" || r.add+r.del == 0 {
-								c = pal.Border
+								fg, c = pal.TextDim, pal.Border
 							}
-							return pillButton(gtx, th, &r.applyBtn, icStatusDone, "Apply", pal.OnAccent, c)
+							return pillButton(gtx, th, &r.applyBtn, icStatusDone, "Apply", fg, c)
 						}),
 					)
 				}),

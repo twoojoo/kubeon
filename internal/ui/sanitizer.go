@@ -312,7 +312,7 @@ func (s *SanitizerView) layoutFilters(gtx C, n int) D {
 	}
 	if s.cat != "" {
 		ch = append(ch, layout.Rigid(func(gtx C) D {
-			return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return badge(gtx, th, "category: "+s.cat, pal.OnAccent, pal.Accent) })
+			return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return badge(gtx, th, "category: "+s.cat, pal.OnPrimary, pal.Primary) })
 		}))
 	}
 	ch = append(ch, layout.Flexed(1, func(gtx C) D {

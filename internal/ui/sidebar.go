@@ -22,7 +22,7 @@ type navSection struct {
 	items []navItem
 }
 
-// sections mirrors Lens' navigation tree.
+// sections groups the resource kinds of the navigation tree by area.
 var sections = []navSection{
 	{"Cluster", []navItem{
 		{"Overview", overviewGVR},
@@ -196,7 +196,7 @@ func (s *Sidebar) Layout(gtx C) D {
 	)
 }
 
-// layoutCluster is the Lens-like cluster card: avatar, name, state.
+// layoutCluster is the cluster card: avatar, name, state.
 func (s *Sidebar) layoutCluster(gtx C) D {
 	th := s.app.th
 	state, stateC := s.app.state()

@@ -475,14 +475,14 @@ func (a *session) layoutWelcome(gtx C) D {
 					return D{}
 				}
 				choose := func(gtx C) D {
-					return pillButton(gtx, a.th, &a.ctxBtn, icCluster, "Choose context", pal.TextBright, pal.Accent)
+					return pillButton(gtx, a.th, &a.ctxBtn, icCluster, "Choose context", pal.OnPrimary, pal.Primary)
 				}
 				if a.ctx == "" || a.connErr == nil {
 					return choose(gtx)
 				}
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
-						return pillButton(gtx, a.th, &a.retryBtn, icRestart, "Retry", pal.TextBright, pal.Accent)
+						return pillButton(gtx, a.th, &a.retryBtn, icRestart, "Retry", pal.OnPrimary, pal.Primary)
 					}),
 					layout.Rigid(layout.Spacer{Width: 8}.Layout),
 					layout.Rigid(choose),
@@ -495,9 +495,9 @@ func (a *session) layoutWelcome(gtx C) D {
 func (a *session) layoutStatus(gtx C) D {
 	h := gtx.Dp(26)
 	gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = h, h
-	fill(gtx, pal.Accent)
+	fill(gtx, pal.Sidebar)
 	th := a.th
-	fg := pal.OnAccent
+	fg := pal.TextDim
 	center := func(w layout.Widget) layout.Widget {
 		return func(gtx C) D {
 			gtx.Constraints.Min.Y = h
@@ -645,14 +645,14 @@ func (a *session) keyHints(gtx C) [][2]string {
 func keyHint(gtx C, th *material.Theme, k, what string) D {
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
-			return rbg(gtx, withAlpha(rgb(0x000000), 0x40), 3, func(gtx C) D {
+			return rbg(gtx, pal.Hover, 3, func(gtx C) D {
 				return insetHV(5, 1).Layout(gtx, func(gtx C) D {
-					return lbl(gtx, th, fontMono, 11, pal.OnAccent, k)
+					return lbl(gtx, th, fontMono, 11, pal.Text, k)
 				})
 			})
 		}),
 		layout.Rigid(layout.Spacer{Width: 4}.Layout),
-		layout.Rigid(func(gtx C) D { return lbl(gtx, th, fontSans, 11, withAlpha(pal.OnAccent, 0xd0), what) }),
+		layout.Rigid(func(gtx C) D { return lbl(gtx, th, fontSans, 11, pal.TextDim, what) }),
 	)
 }
 

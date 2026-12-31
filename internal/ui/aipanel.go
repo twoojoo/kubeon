@@ -680,7 +680,7 @@ func (p *AIPanel) layoutInput(gtx C) D {
 								if p.running {
 									return p.app.tipPill(gtx, &p.stopBtn, icStop, "Stop", pal.TextBright, pal.Err)
 								}
-								c := pal.Accent
+								c := pal.Primary
 								if strings.TrimSpace(p.input.Text()) == "" {
 									c = pal.Hover
 								}
@@ -1005,7 +1005,7 @@ func (s *AISettings) Layout(gtx C) D {
 						}),
 						layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &s.cancelBtn, nil, "Cancel", pal.Text, pal.Hover) }),
 						layout.Rigid(layout.Spacer{Width: 8}.Layout),
-						layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &s.saveBtn, icOK, "Save", pal.TextBright, pal.Accent) }),
+						layout.Rigid(func(gtx C) D { return pillButton(gtx, th, &s.saveBtn, icOK, "Save", pal.OnPrimary, pal.Primary) }),
 					)
 				}),
 			)

@@ -22,7 +22,7 @@ import (
 
 const overviewGVR = "overview"
 
-// OverviewView is the Lens-like cluster dashboard.
+// OverviewView is the cluster dashboard.
 type OverviewView struct {
 	app     *session
 	data    *backend.Overview
@@ -316,9 +316,19 @@ func meter(gtx C, th *material.Theme, ic *widget.Icon, title string, req, usage,
 	})
 }
 
-var phaseColors = map[string]uint32{
-	"Running": 0x4caf50, "Succeeded": 0x7d848c, "Pending": 0xff9800,
-	"Failing": 0xe85555, "Failed": 0xb33a3a, "Terminating": 0xc792ea,
+// phaseColor is the color of a pod phase in the status bar and its legend.
+func phaseColor(phase string) colorNRGBA {
+	switch phase {
+	case "Running":
+		return pal.Ok
+	case "Pending":
+		return pal.Warn
+	case "Failing", "Failed":
+		return pal.Err
+	case "Terminating":
+		return rgb(0xc792ea)
+	}
+	return pal.TextDim
 }
 
 func (o *OverviewView) phases(gtx C, d *backend.Overview) D {
@@ -345,7 +355,7 @@ func (o *OverviewView) phases(gtx C, d *backend.Overview) D {
 							break
 						}
 						pw := w * d.PodPhases[k] / d.Pods
-						fillRect(gtx, rgb(phaseColors[k]), image.Rect(x, 0, x+pw, h))
+						fillRect(gtx, phaseColor(k), image.Rect(x, 0, x+pw, h))
 						x += pw
 					}
 					return D{Size: image.Pt(w, h)}
@@ -359,7 +369,7 @@ func (o *OverviewView) phases(gtx C, d *backend.Overview) D {
 							return layout.Inset{Right: unit.Dp(18)}.Layout(gtx, func(gtx C) D {
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 									layout.Rigid(func(gtx C) D {
-										return dot(gtx, rgb(phaseColors[k]), 9)
+										return dot(gtx, phaseColor(k), 9)
 									}),
 									layout.Rigid(layout.Spacer{Width: 6}.Layout),
 									layout.Rigid(func(gtx C) D {

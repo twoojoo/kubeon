@@ -621,7 +621,7 @@ func toggle(gtx C, th *material.Theme, cl *widget.Clickable, txt string, on bool
 					w, h := gtx.Dp(26), gtx.Dp(14)
 					track := pal.Border
 					if on {
-						track = pal.Accent
+						track = pal.Primary
 					}
 					fillRRect(gtx, track, image.Rect(0, 0, w, h), h/2)
 					k := h - gtx.Dp(4)

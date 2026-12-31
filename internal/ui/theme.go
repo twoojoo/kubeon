@@ -27,53 +27,61 @@ type (
 type Palette struct {
 	Bg, Sidebar, Panel, Header, Border, Hover, Selected    color.NRGBA
 	Text, TextDim, TextBright, Accent, Ok, Warn, Err, Info color.NRGBA
-	OnAccent                                               color.NRGBA // text on accent/status-colored surfaces
+	Primary, OnPrimary                                     color.NRGBA // filled buttons and badges, and their text
+	OnAccent                                               color.NRGBA // text on accent/state-colored surfaces
 	CodeBg, TermBg                                         color.NRGBA
 	Backdrop                                               color.NRGBA // modal dimming
 	Light                                                  bool
 }
 
+// The accent is the Kubernetes blue (#326ce5), lightened for icons and lines on
+// dark surfaces. Full color belongs to the resource states: bars and selections
+// are neutral, and the state colors share one lightness so none shouts.
 var darkPal = Palette{
-	Bg:         rgb(0x1e2124),
-	Sidebar:    rgb(0x252a2e),
-	Panel:      rgb(0x2b3035),
-	Header:     rgb(0x262b2f),
-	Border:     rgb(0x363c42),
-	Hover:      rgb(0x30363c),
-	Selected:   rgb(0x2f4a63),
-	Text:       rgb(0xb8bcc2),
-	TextDim:    rgb(0x7d848c),
-	TextBright: rgb(0xeceef1),
-	Accent:     rgb(0x3d90ce),
-	Ok:         rgb(0x4caf50),
-	Warn:       rgb(0xff9800),
-	Err:        rgb(0xe85555),
-	Info:       rgb(0x5fb3e8),
-	OnAccent:   rgb(0xffffff),
-	CodeBg:     rgb(0x16191b),
-	TermBg:     rgb(0x101214),
+	Bg:         rgb(0x161a1f),
+	Sidebar:    rgb(0x0f1217),
+	Panel:      rgb(0x202329),
+	Header:     rgb(0x161a1f),
+	Border:     rgb(0x2d3037),
+	Hover:      rgb(0x272a30),
+	Selected:   rgb(0x2f343e),
+	Text:       rgb(0xc3c7cf),
+	TextDim:    rgb(0x8f96a1),
+	TextBright: rgb(0xeff4fc),
+	Accent:     rgb(0x7aa7f9),
+	Primary:    rgb(0x326ce5),
+	Ok:         rgb(0x71d29d),
+	Warn:       rgb(0xedbb64),
+	Err:        rgb(0xf38183),
+	Info:       rgb(0x8bc2e9),
+	OnAccent:   rgb(0x0f1217),
+	OnPrimary:  rgb(0xffffff),
+	CodeBg:     rgb(0x0e1116),
+	TermBg:     rgb(0x0a0d13),
 	Backdrop:   color.NRGBA{A: 0x90},
 }
 
 var lightPal = Palette{
-	Bg:         rgb(0xf6f7f9),
-	Sidebar:    rgb(0xeceff2),
+	Bg:         rgb(0xfbfcfe),
+	Sidebar:    rgb(0xf0f2f6),
 	Panel:      rgb(0xffffff),
-	Header:     rgb(0xf1f3f6),
-	Border:     rgb(0xd5dae0),
-	Hover:      rgb(0xe3e7ec),
-	Selected:   rgb(0xd3e5f6),
-	Text:       rgb(0x262c33),
-	TextDim:    rgb(0x5d6570),
-	TextBright: rgb(0x0d1014),
-	Accent:     rgb(0x2b7bbd),
-	Ok:         rgb(0x2a9446),
-	Warn:       rgb(0xc96f00),
-	Err:        rgb(0xd03c3c),
-	Info:       rgb(0x1f7fc4),
+	Header:     rgb(0xfbfcfe),
+	Border:     rgb(0xdcdee2),
+	Hover:      rgb(0xe9ebef),
+	Selected:   rgb(0xdfe3e9),
+	Text:       rgb(0x36383b),
+	TextDim:    rgb(0x63666b),
+	TextBright: rgb(0x151619),
+	Accent:     rgb(0x326ce5),
+	Primary:    rgb(0x326ce5),
+	Ok:         rgb(0x227c45),
+	Warn:       rgb(0xa46311),
+	Err:        rgb(0xbe2e34),
+	Info:       rgb(0x266ea4),
 	OnAccent:   rgb(0xffffff),
-	CodeBg:     rgb(0xeff1f4),
-	TermBg:     rgb(0xfbfbfc),
+	OnPrimary:  rgb(0xffffff),
+	CodeBg:     rgb(0xf1f3f8),
+	TermBg:     rgb(0xf9fafc),
 	Backdrop:   color.NRGBA{R: 0x20, G: 0x26, B: 0x2e, A: 0x55},
 	Light:      true,
 }
@@ -93,13 +101,15 @@ func setTheme(th *material.Theme, name string) {
 		fontSans = font.Font{Typeface: "Go Medium" + fallbackFonts, Weight: font.Medium}
 	}
 	if th != nil {
-		th.Palette = material.Palette{Bg: pal.Bg, Fg: pal.Text, ContrastBg: pal.Accent, ContrastFg: pal.OnAccent}
+		th.Palette = material.Palette{Bg: pal.Bg, Fg: pal.Text, ContrastBg: pal.Primary, ContrastFg: pal.OnPrimary}
 	}
 }
 
 // onColor picks readable text for a filled surface.
 func onColor(bg, fallback color.NRGBA) color.NRGBA {
 	switch bg {
+	case pal.Primary:
+		return pal.OnPrimary
 	case pal.Accent, pal.Err, pal.Warn, pal.Ok, pal.Info:
 		return pal.OnAccent
 	}
@@ -151,8 +161,8 @@ func newTheme() *material.Theme {
 	th.Palette = material.Palette{
 		Bg:         pal.Bg,
 		Fg:         pal.Text,
-		ContrastBg: pal.Accent,
-		ContrastFg: pal.TextBright,
+		ContrastBg: pal.Primary,
+		ContrastFg: pal.OnPrimary,
 	}
 	th.TextSize = 13
 	th.Face = "Go" + fallbackFonts
@@ -219,7 +229,7 @@ func insetHV(h, v unit.Dp) layout.Inset {
 	return layout.Inset{Left: h, Right: h, Top: v, Bottom: v}
 }
 
-// button draws a flat Lens-like button.
+// button draws a flat button.
 func button(gtx C, th *material.Theme, cl *widget.Clickable, txt string, c color.NRGBA) D {
 	return cl.Layout(gtx, func(gtx C) D {
 		bgc := c
@@ -228,7 +238,7 @@ func button(gtx C, th *material.Theme, cl *widget.Clickable, txt string, c color
 		}
 		return rbg(gtx, bgc, 6, func(gtx C) D {
 			return insetHV(12, 6).Layout(gtx, func(gtx C) D {
-				return lbl(gtx, th, fontSans, 13, pal.OnAccent, txt)
+				return lbl(gtx, th, fontSans, 13, onColor(c, pal.TextBright), txt)
 			})
 		})
 	})

@@ -234,13 +234,13 @@ func (d *UpdateDialog) Layout(gtx C) D {
 						layout.Rigid(func(gtx C) D {
 							switch {
 							case u.ready:
-								return pillButton(gtx, th, &d.restartBtn, icRestart, "Restart now", pal.OnAccent, pal.Accent)
+								return pillButton(gtx, th, &d.restartBtn, icRestart, "Restart now", pal.OnPrimary, pal.Primary)
 							case !auto:
-								return pillButton(gtx, th, &d.pageBtn, icOpen, "Update", pal.OnAccent, pal.Accent)
+								return pillButton(gtx, th, &d.pageBtn, icOpen, "Update", pal.OnPrimary, pal.Primary)
 							case u.downloading:
 								return pillButton(gtx, th, &d.installBtn, icDownload, "Updating…", pal.TextDim, pal.Hover)
 							}
-							return pillButton(gtx, th, &d.installBtn, icDownload, "Update", pal.OnAccent, pal.Accent)
+							return pillButton(gtx, th, &d.installBtn, icDownload, "Update", pal.OnPrimary, pal.Primary)
 						}),
 					)
 				}),

@@ -7,8 +7,8 @@
 <meta name="description" content="{{.Description}}">
 {{if eq .Path "404.html"}}<meta name="robots" content="noindex">{{else}}<link rel="canonical" href="{{abs .Path}}">{{end}}
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#14181b" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f7f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12151a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="{{.Name}}">
 <meta property="og:title" content="{{.Title}}">
@@ -46,7 +46,7 @@
   <div class="wrap">
   <p><a href="{{rel "download/"}}">Download</a> <a href="{{rel "features/"}}">Features</a> <a href="{{rel "kubeon-vs-lens/"}}">Kubeon vs Lens</a> <a href="{{.Repo}}">Source code</a> <a href="{{.Releases}}">Releases</a> <a href="{{rel "llms.txt"}}">llms.txt</a></p>
   <p>{{.Name}} is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU GPL 3.0 or later</a>. It embeds the engine of <a href="https://k9scli.io">k9s</a> and is not affiliated with its authors.
-  Kubernetes is a registered trademark of the Linux Foundation. Lens, Helm and other names are trademarks of their respective owners.</p>
+  Kubernetes is a registered trademark of the Linux Foundation. Lens, Helm and other names are trademarks of their respective owners; Kubeon is not affiliated with them.</p>
   </div>
 </footer>
 </body>

@@ -6,17 +6,18 @@ Kubeon is a younger, native alternative: a single Go binary with a GPU-rendered 
 </header>
 
 <div class="scroll" tabindex="0" role="region" aria-label="Comparison table"><table>
-  <thead><tr><td></td><th scope="col">Kubeon</th><th scope="col">Lens Desktop</th></tr></thead>
+  <thead><tr><td></td><th scope="col">Kubeon</th><th scope="col">Lens Desktop</th><th scope="col">Source</th></tr></thead>
   <tbody>
-  {{range .Compare}}<tr><th scope="row">{{.Topic}}</th><td>{{.Kubeon}}</td><td>{{.Other}}</td></tr>
+  {{range .Compare}}<tr><th scope="row">{{.Topic}}</th><td>{{.Kubeon}}</td><td>{{.Other}}</td><td><a href="{{.Source}}" rel="nofollow" aria-label="Lens source for {{.Topic}}">Lens</a></td></tr>
   {{end}}</tbody>
 </table></div>
+<p class="muted">Lens column checked on {{.LensChecked}} against the linked vendor pages; features and plans may have changed since.</p>
 
 <h2>Where Kubeon is the better fit</h2>
 <ul>
-  <li><strong>No Electron, no account.</strong> One native process that reads your kubeconfig and talks to your clusters, nothing else.</li>
+  <li><strong>No Electron, no account.</strong> One native process that reads your kubeconfig and talks to your clusters directly.</li>
   <li><strong>The k9s engine.</strong> Same columns, colors, filters and keys as k9s, live from informers, with virtualized tables.</li>
-  <li><strong>Logs of a whole workload.</strong> One stream for every pod of a deployment, JSON pretty-printed, filtered by level.</li>
+  <li><strong>Structured logs.</strong> Tagged streams of every pod of a workload, JSON pretty-printed and filtered by level.</li>
   <li><strong>Production guard rails.</strong> Protected contexts require typing the resource name; read-only contexts block changes in the UI.</li>
   <li><strong>Free software.</strong> GPL-3.0, with no paid edition.</li>
 </ul>
@@ -36,5 +37,5 @@ Kubeon is a younger, native alternative: a single Go binary with a GPU-rendered 
 {{end}}</section>
 
 <p class="actions"><a class="btn big" href="{{rel "download/"}}">Download Kubeon</a> <a class="btn big ghost" href="{{.Repo}}">Source on GitHub</a></p>
-<p class="muted">Lens is a trademark of Mirantis, Inc. This comparison reflects Lens Desktop as publicly documented; corrections are welcome as <a href="{{.Repo}}/issues">issues</a>.</p>
+<p class="muted">Lens is a trademark of Mirantis, Inc. Kubeon is an independent project, not affiliated with, endorsed by or sponsored by Mirantis. Corrections are welcome as <a href="{{.Repo}}/issues">issues</a>.</p>
 {{end}}

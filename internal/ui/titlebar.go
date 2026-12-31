@@ -289,7 +289,7 @@ func (t *TitleBar) winButton(gtx C, cl *widget.Clickable, g winGlyph, danger boo
 		if cl.Hovered() {
 			if danger {
 				fillRect(gtx, rgb(0xd83b3b), image.Rect(0, 0, w, h-gtx.Dp(1)))
-				c = pal.OnAccent
+				c = rgb(0xffffff)
 			} else {
 				fillRect(gtx, pal.Hover, image.Rect(0, 0, w, h-gtx.Dp(1)))
 				c = pal.TextBright

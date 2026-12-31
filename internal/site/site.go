@@ -62,22 +62,23 @@ type site struct {
 // data is what templates see.
 type data struct {
 	*Page
-	Base     string
-	Name     string
-	Tagline  string
-	Summary  string
-	Repo     string
-	Releases string
-	Installs []install
-	Cards    []card
-	Steps    []step
-	Keycaps  []keyHint
-	FAQ      []faq
-	Shots    []shot
-	Features []*FeaturePage
-	Compare  []compareRow
-	LensQA   []faq
-	JSONLD   template.HTML
+	Base        string
+	Name        string
+	Tagline     string
+	Summary     string
+	Repo        string
+	Releases    string
+	Installs    []install
+	Cards       []card
+	Steps       []step
+	Keycaps     []keyHint
+	FAQ         []faq
+	Shots       []shot
+	Features    []*FeaturePage
+	Compare     []compareRow
+	LensChecked string
+	LensQA      []faq
+	JSONLD      template.HTML
 }
 
 // Build writes the site into dir, replacing its content.
@@ -324,5 +325,5 @@ func (s *site) shot(rel func(string) string) func(file, alt string, eager bool) 
 
 func (s *site) data(p *Page, ld template.HTML) data {
 	return data{Page: p, Base: s.base, Name: name, Tagline: tagline, Summary: summary, Repo: RepoURL, Releases: releasesURL, Installs: installs(s.base),
-		Cards: cards, Steps: steps, Keycaps: keycaps, FAQ: homeFAQ, Shots: shots, Features: s.features, Compare: lensRows, LensQA: lensFAQ, JSONLD: ld}
+		Cards: cards, Steps: steps, Keycaps: keycaps, FAQ: homeFAQ, Shots: shots, Features: s.features, Compare: lensRows, LensChecked: lensChecked, LensQA: lensFAQ, JSONLD: ld}
 }

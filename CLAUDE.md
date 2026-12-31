@@ -1,6 +1,6 @@
 # Kubeon — notes for Claude
 
-Native Kubernetes IDE (Lens-like) in Go: Gio UI + vendored k9s engine.
+Native Kubernetes IDE in Go: Gio UI + vendored k9s engine.
 
 ## Hard rules
 - **Never use the kube contexts configured on this machine** (`~/.kube/config`, `$KUBECONFIG`).

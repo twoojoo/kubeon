@@ -46,7 +46,7 @@ func (a *session) layoutStatusMsg(gtx C) D {
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(left)})
 	th, fg := a.th, pal.OnAccent
 	if !a.statusErr {
-		return a.tipIconText(gtx, icStatusDone, a.status, fg)
+		return a.tipIconText(gtx, icStatusDone, a.status, pal.Text)
 	}
 	return rbg(gtx, pal.Err, 4, func(gtx C) D {
 		return insetHV(6, 0).Layout(gtx, func(gtx C) D {
