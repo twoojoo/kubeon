@@ -22,7 +22,10 @@ const (
 
 // Pinger checks that the API server of a cluster still answers. The informer
 // caches can't tell: they go on serving the last objects they saw.
-type Pinger struct{ clt kubernetes.Interface }
+type Pinger struct {
+	clt kubernetes.Interface
+	cfg *rest.Config // for the credential plugin; nil: none
+}
 
 // Pinger returns a pinger with a connection of its own.
 func (c *Cluster) Pinger() (*Pinger, error) {
@@ -36,12 +39,16 @@ func (c *Cluster) Pinger() (*Pinger, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Pinger{clt}, nil
+	return &Pinger{clt, cfg}, nil
 }
 
 // Ping asks for the server version. Any answer counts, a refusal included,
 // except rejected credentials: nothing works with those.
+// Expired credentials are renewed first, however long the plugin takes.
 func (p *Pinger) Ping(ctx context.Context) error {
+	if err := authenticate(p.cfg); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
 	_, err := p.clt.Discovery().RESTClient().Get().AbsPath("/version").DoRaw(ctx)

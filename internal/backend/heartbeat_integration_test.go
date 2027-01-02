@@ -38,7 +38,7 @@ func TestPingWithoutPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := (&Pinger{clt}).Ping(context.Background()); err != nil {
+	if err := (&Pinger{clt: clt}).Ping(context.Background()); err != nil {
 		t.Error(err)
 	}
 }
