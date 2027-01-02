@@ -86,7 +86,7 @@ func TestUIPrometheusPreference(t *testing.T) {
 	h := newHarness(t, Options{Namespace: "demo", Resource: "deploy"})
 	h.connected(h.a)
 	a := h.a
-	p := newPrefsPanel(a)
+	p := newPrefsPanel(a, prefsUsage)
 	a.overlay = p
 	h.frame()
 	ctx := a.cluster.Context

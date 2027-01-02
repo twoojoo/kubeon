@@ -22,6 +22,9 @@ Native Kubernetes IDE in Go: Gio UI + vendored k9s engine.
   the report, run `scripts/k9s-upstream-report-test.sh`;
   `third_party/gio` by `scripts/vendor-gio.sh` (patches in `third_party/_gio-patches`). Don't hand-edit;
   to change Gio, edit the vendored file and regenerate the matching patch (verify it reapplies cleanly).
+- Window corners: on GNOME (`desktopCornerRadius` in `internal/ui/platform.go`) the window rounds its corners and has a shadow
+  like libadwaita's, both made by the patched Gio; elsewhere they are left to the system. Headless UI tests don't show them: run the
+  app in `gnome-shell --headless --virtual-monitor 2000x1300` in its own `dbus-run-session`.
 
 ## Packaging
 - Self-update (`internal/update`) installs only releases whose SHA256SUMS.txt verifies with the built-in
@@ -51,7 +54,7 @@ Native Kubernetes IDE in Go: Gio UI + vendored k9s engine.
   with `session.openOverlay`, results posted with `session.post`. No process-wide cluster state in `internal/backend`.
   A connection is pinned to the server and credentials read when it opened (`Connect`): never re-read the
   kubeconfig for an open cluster. New kinds of write go in `TestWritesStayOnTheirCluster`.
-- `internal/ui` Gio app; `internal/ai` assistant (Anthropic SDK + OpenAI-compatible providers, read-only tools, redaction).
+- `internal/ui` Gio app (`formkit.go`: dialog with a rail of sections, setting rows, switches, used by `prefspanel.go`); `internal/ai` assistant (Anthropic SDK + OpenAI-compatible providers, read-only tools, redaction).
 - `internal/safety` dev-build kubeconfig/context guard; `internal/notify` notifications per OS
   (`notify_dbus.go` / `_darwin` / `_windows`); `internal/desktop` per-OS integration.
 - `internal/prefs` user preferences (`~/.config/kubeon/settings.json`): theme, per-context policies

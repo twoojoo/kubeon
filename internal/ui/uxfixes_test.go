@@ -309,7 +309,7 @@ func TestZoomMeasuresTerminalAgain(t *testing.T) {
 func TestDialogsFitSmallWindow(t *testing.T) {
 	a := unitApp(t)
 	for name, w := range map[string]layout.Widget{
-		"preferences": newPrefsPanel(a).Layout,
+		"preferences": newPrefsPanel(a, prefsAppearance).Layout,
 		"assistant":   newAISettings(a, a.ai).Layout,
 		"shortcuts":   newHelpPanel(a).Layout,
 		"error":       newTextDialog(a, "Error", strings.Repeat("a very long error\n", 100)).Layout,
@@ -319,11 +319,11 @@ func TestDialogsFitSmallWindow(t *testing.T) {
 			t.Errorf("%s is %d px tall in 400", name, d.Size.Y)
 		}
 	}
-	p := newPrefsPanel(a)
+	p := newPrefsPanel(a, prefsAppearance)
 	wt := widgetTester{size: image.Pt(800, 250), w: p.Layout}
 	wt.frame()
-	if p.list.Position.Length <= 0 || !p.list.Position.BeforeEnd {
-		t.Errorf("preferences don't scroll: %+v", p.list.Position)
+	if p.d.list.Position.Length <= 0 || !p.d.list.Position.BeforeEnd {
+		t.Errorf("preferences don't scroll: %+v", p.d.list.Position)
 	}
 	s := newAISettings(a, a.ai)
 	wt = widgetTester{size: image.Pt(800, 400), w: s.Layout}

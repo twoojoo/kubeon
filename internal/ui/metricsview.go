@@ -113,7 +113,7 @@ func (m *metricsView) update(gtx C) {
 		}
 	}
 	if m.prefsBtn.Clicked(gtx) {
-		m.app.openOverlay(newPrefsPanel(m.app))
+		m.app.openOverlay(newPrefsPanel(m.app, prefsUsage))
 	}
 	if m.loading || m.app.lost != nil {
 		return

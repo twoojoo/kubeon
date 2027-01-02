@@ -517,7 +517,7 @@ func TestUXSmallWindows(t *testing.T) {
 	selectRow(t, small, "demo/web-")
 	small.settle(200 * time.Millisecond)
 	small.shot("ux-800")
-	small.a.openOverlay(newPrefsPanel(small.a))
+	small.a.openOverlay(newPrefsPanel(small.a, prefsAppearance))
 	small.settle(200 * time.Millisecond)
 	small.shot("ux-800-prefs")
 	small.a.overlay = nil

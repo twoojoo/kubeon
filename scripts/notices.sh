@@ -37,6 +37,10 @@ $(patches third_party/_gio-patches)
 "k9s" is a project of its authors; Kubeon is not affiliated with or
 endorsed by it.
 
+The GitHub mark of the title bar (internal/ui/githubmark.go) comes from
+Octicons (https://github.com/primer/octicons, MIT, Copyright (c) GitHub Inc.).
+GitHub and its mark are trademarks of GitHub, Inc.
+
 MPL-2.0 components
 ------------------
 The source code of the MPL-2.0 libraries listed below is available,
