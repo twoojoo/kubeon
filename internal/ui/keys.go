@@ -113,7 +113,7 @@ func (a *session) onKey(gtx C, e key.Event, nav bool) {
 	case sc && e.Name == "B":
 		a.toggleSidebar()
 	case e.Modifiers.Contain(key.ModShortcut) && e.Name == ",":
-		a.openOverlay(newPrefsPanel(a))
+		a.openOverlay(newPrefsPanel(a, prefsAppearance))
 	case sc && len(e.Name) == 1 && e.Name[0] >= '1' && e.Name[0] <= '9':
 		a.switchIndex(int(e.Name[0] - '1'))
 	case !nav || !a.active(): // also: the cluster changed within this frame

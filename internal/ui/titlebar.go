@@ -25,6 +25,7 @@ type TitleBar struct {
 	minBtn, maxBtn, closeBtn widget.Clickable
 	nsBtn, searchBtn, aiBtn  widget.Clickable
 	themeBtn, prefsBtn       widget.Clickable
+	githubBtn                widget.Clickable
 }
 
 func newTitleBar(a *App) *TitleBar { return &TitleBar{app: a} }
@@ -52,7 +53,7 @@ func (t *TitleBar) Layout(gtx C) D {
 		a.requestClose()
 	}
 	if t.prefsBtn.Clicked(gtx) {
-		a.openOverlay(newPrefsPanel(a))
+		a.openOverlay(newPrefsPanel(a, prefsAppearance))
 	}
 	if t.themeBtn.Clicked(gtx) {
 		a.toggleTheme()
@@ -87,39 +88,7 @@ func (t *TitleBar) Layout(gtx C) D {
 	if nativeWindowControls {
 		ctrlW, brandX = 0, gtx.Dp(trafficLightsWidth)
 	}
-	bw := min(gtx.Dp(420), max(gtx.Dp(160), w-2*sideW-ctrlW))
 	bh := gtx.Dp(28)
-	sx := (w - bw) / 2
-
-	// namespace selector right after the sidebar divider (recorded first so
-	// its box can be excluded from the drag handles)
-	nsX := sideW + gtx.Dp(10)
-	var nsCall op.CallOp
-	var nsDims D
-	if a.cluster != nil {
-		m := op.Record(gtx.Ops)
-		ng := gtx
-		ng.Constraints = layout.Constraints{Max: image.Pt(max(0, sx-nsX-gtx.Dp(10)), h)}
-		nsDims = t.nsBtn.Layout(ng, func(gtx C) D {
-			b := colorNRGBA{}
-			if t.nsBtn.Hovered() {
-				b = pal.Hover
-			}
-			return rbg(gtx, b, 6, func(gtx C) D {
-				return insetHV(8, 5).Layout(gtx, func(gtx C) D {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx C) D { return mdi(gtx, icNamespace, pal.TextDim, 15) }),
-						layout.Rigid(layout.Spacer{Width: 7}.Layout),
-						layout.Rigid(func(gtx C) D { return lbl(gtx, th, fontSans, 13, fg, nsLabel(a.ns)) }),
-						layout.Rigid(layout.Spacer{Width: 2}.Layout),
-						layout.Rigid(func(gtx C) D { return mdi(gtx, icExpand, pal.TextDim, 16) }),
-					)
-				})
-			})
-		})
-		nsCall = m.Stop()
-	}
-	nsY := (h - nsDims.Size.Y) / 2
 
 	// drag handles on the empty regions
 	moveRect := func(r image.Rectangle) {
@@ -129,12 +98,6 @@ func (t *TitleBar) Layout(gtx C) D {
 		st := clip.Rect(r).Push(gtx.Ops)
 		system.ActionInputOp(system.ActionMove).Add(gtx.Ops)
 		st.Pop()
-	}
-	if nsDims.Size.X > 0 {
-		moveRect(image.Rect(0, 0, nsX, h))
-		moveRect(image.Rect(nsX+nsDims.Size.X, 0, sx, h))
-	} else {
-		moveRect(image.Rect(0, 0, sx, h))
 	}
 	// theme toggle + assistant, left of the window controls
 	var aiCall op.CallOp
@@ -171,19 +134,79 @@ func (t *TitleBar) Layout(gtx C) D {
 		edge = gtx.Dp(14)
 	}
 	aiX := w - ctrlW - edge - aiDims.Size.X
-	// policy badges, right-aligned before the toolbar buttons
-	{
+	gap := gtx.Dp(10)
+	nsX := sideW + gap
+	searchW, searchIconW := gtx.Dp(420), gtx.Dp(36)
+	// policy badges, right-aligned before the toolbar buttons; without their
+	// text when it would leave no room for the namespace and the search
+	right := aiX
+	for _, compact := range []bool{false, true} {
 		m := op.Record(gtx.Ops)
 		bg := gtx
 		bg.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(260), h)}
-		bd := a.policyBadges(bg)
+		bd := a.policyBadges(bg, compact)
 		call := m.Stop()
-		if bd.Size.X > 0 {
-			x := max(sx+bw+gtx.Dp(8), aiX-bd.Size.X-gtx.Dp(12))
-			st := op.Offset(image.Pt(x, (h-bd.Size.Y)/2)).Push(gtx.Ops)
-			call.Add(gtx.Ops)
-			st.Pop()
+		if bd.Size.X == 0 {
+			break
 		}
+		right = aiX - bd.Size.X - gtx.Dp(12)
+		if !compact && right-nsX < gtx.Dp(180)+2*gap+searchIconW {
+			continue
+		}
+		st := op.Offset(image.Pt(right, (h-bd.Size.Y)/2)).Push(gtx.Ops)
+		call.Add(gtx.Ops)
+		st.Pop()
+		break
+	}
+
+	// namespace selector right after the sidebar divider (recorded first so
+	// its box can be excluded from the drag handles)
+	var nsCall op.CallOp
+	var nsDims D
+	if a.cluster != nil {
+		// up to the centered search box, or more of what there is in a small
+		// window, where the box moves and narrows
+		nsMax := max(0, min(max((w-searchW)/2-nsX-gap, gtx.Dp(180)), right-nsX-2*gap-searchIconW))
+		m := op.Record(gtx.Ops)
+		ng := gtx
+		ng.Constraints = layout.Constraints{Max: image.Pt(nsMax, h)}
+		nsDims = t.nsBtn.Layout(ng, func(gtx C) D {
+			b := colorNRGBA{}
+			if t.nsBtn.Hovered() {
+				b = pal.Hover
+			}
+			return rbg(gtx, b, 6, func(gtx C) D {
+				return insetHV(8, 5).Layout(gtx, func(gtx C) D {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx C) D { return mdi(gtx, icNamespace, pal.TextDim, 15) }),
+						layout.Rigid(layout.Spacer{Width: 7}.Layout),
+						layout.Rigid(func(gtx C) D {
+							gtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-gtx.Dp(2+16)) // the arrow after it
+							return lbl(gtx, th, fontSans, 13, fg, nsLabel(a.ns))
+						}),
+						layout.Rigid(layout.Spacer{Width: 2}.Layout),
+						layout.Rigid(func(gtx C) D { return mdi(gtx, icExpand, pal.TextDim, 16) }),
+					)
+				})
+			})
+		})
+		nsCall = m.Stop()
+	}
+	nsY := (h - nsDims.Size.Y) / 2
+	lo := nsX
+	if nsDims.Size.X > 0 {
+		lo += nsDims.Size.X + gap
+	}
+	sx, bw := right, 0
+	if a.cluster != nil {
+		sx, bw = searchBoxSpan(w, lo, right-gap, searchW, gtx.Dp(90), searchIconW)
+	}
+
+	if nsDims.Size.X > 0 {
+		moveRect(image.Rect(0, 0, nsX, h))
+		moveRect(image.Rect(nsX+nsDims.Size.X, 0, sx, h))
+	} else {
+		moveRect(image.Rect(0, 0, sx, h))
 	}
 	moveRect(image.Rect(sx+bw, 0, aiX, h))
 	if aiDims.Size.X > 0 {
@@ -202,15 +225,22 @@ func (t *TitleBar) Layout(gtx C) D {
 	st := op.Offset(image.Pt(brandX, 0)).Push(gtx.Ops)
 	bg := gtx
 	bg.Constraints = layout.Exact(image.Pt(sideW-brandX, h))
+	markW := 0
 	layout.W.Layout(bg, func(gtx C) D {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D { return drawWordmark(gtx, 22) }),
-		)
+		d := drawWordmark(gtx, 22)
+		markW = d.Size.X
+		return d
 	})
 	st.Pop()
+	t.layoutGithub(gtx, brandX+markW, sideW, h)
 
-	// command/search box, centered on the window
-	if a.cluster != nil {
+	// command/search box: what doesn't fit is left out
+	if bw > 0 {
+		hint := "Search resources, run commands…"
+		if bw < gtx.Dp(280) {
+			hint = "Search…"
+		}
+		iconOnly, chip := bw < gtx.Dp(90), bw >= gtx.Dp(170)
 		st := op.Offset(image.Pt(sx, (h-bh)/2)).Push(gtx.Ops)
 		sg := gtx
 		sg.Constraints = layout.Exact(image.Pt(bw, bh))
@@ -221,6 +251,9 @@ func (t *TitleBar) Layout(gtx C) D {
 			}
 			return rborder(gtx, b, pal.Bg, 7, func(gtx C) D {
 				gtx.Constraints.Min = gtx.Constraints.Max
+				if iconOnly {
+					return layout.Center.Layout(gtx, func(gtx C) D { return mdi(gtx, icSearch, pal.TextDim, 15) })
+				}
 				return insetHV(10, 0).Layout(gtx, func(gtx C) D {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx C) D { return mdi(gtx, icSearch, pal.TextDim, 15) }),
@@ -228,10 +261,15 @@ func (t *TitleBar) Layout(gtx C) D {
 						layout.Flexed(1, func(gtx C) D {
 							gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
 							return layout.W.Layout(gtx, func(gtx C) D {
-								return lbl(gtx, th, fontSans, 12, pal.TextDim, "Search resources, run commands…")
+								return lbl(gtx, th, fontSans, 12, pal.TextDim, hint)
 							})
 						}),
-						layout.Rigid(func(gtx C) D { return keyChip(gtx, th, shortcutLabel("K")) }),
+						layout.Rigid(func(gtx C) D {
+							if !chip {
+								return D{}
+							}
+							return keyChip(gtx, th, shortcutLabel("K"))
+						}),
 					)
 				})
 			})
@@ -259,6 +297,21 @@ func (t *TitleBar) Layout(gtx C) D {
 	)
 	st.Pop()
 	return D{Size: image.Pt(w, h)}
+}
+
+// searchBoxSpan places the search box between lo and hi: centered on the
+// window as long as it fits there, else moved and then narrowed to stay clear
+// of what is at its sides. Narrower than small it becomes a button as wide as
+// icon; the width is 0 when not even that fits.
+func searchBoxSpan(win, lo, hi, full, small, icon int) (x, width int) {
+	width = min(full, hi-lo)
+	if width < small {
+		width = icon
+	}
+	if hi-lo < width {
+		return lo, 0
+	}
+	return max(lo, min((win-width)/2, hi-width)), width
 }
 
 func keyChip(gtx C, th *material.Theme, k string) D {

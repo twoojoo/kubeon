@@ -68,6 +68,7 @@ type App struct {
 	prefs *prefs.Prefs
 
 	maximized, winFocused  bool
+	cornerRadius           int // of the window in pixels, 0 when square
 	rootTag                int
 	pointer                image.Point
 	pendingCopy            *string
@@ -108,7 +109,7 @@ var Version = "dev"
 func Run(opts Options) error {
 	a := newApp(opts, new(app.Window))
 	a.w.Option(app.Title(AppName), app.Size(unit.Dp(1440), unit.Dp(900)), app.MinSize(unit.Dp(800), unit.Dp(500)),
-		app.Decorated(false))
+		app.Decorated(false), app.CornerRadius(desktopCornerRadius()))
 	a.start()
 
 	errc := make(chan error, 1)
@@ -181,6 +182,7 @@ func (a *App) loop() error {
 		case app.ConfigEvent:
 			a.maximized = e.Config.Mode == app.Maximized || e.Config.Mode == app.Fullscreen
 			a.winFocused = e.Config.Focused
+			a.cornerRadius = e.Config.CornerRadius
 			a.w.Invalidate()
 		case app.FrameEvent:
 			a.drain()
@@ -342,6 +344,7 @@ func (a *App) layout(gtx C) {
 		a.layoutModal(gtx)
 	}
 	a.layoutTooltip(gtx)
+	a.layoutWindowOutline(gtx)
 	a.pruneSels()
 }
 

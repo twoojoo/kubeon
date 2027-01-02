@@ -375,7 +375,7 @@ func (a *session) runCommand(cmd string) {
 		}
 		return
 	case "settings", "prefs", "preferences":
-		a.openOverlay(newPrefsPanel(a))
+		a.openOverlay(newPrefsPanel(a, prefsAppearance))
 		return
 	case "tab":
 		a.newTab()

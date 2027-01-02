@@ -5,6 +5,7 @@ import (
 	"image"
 
 	"gioui.org/layout"
+	"gioui.org/widget"
 )
 
 // protected reports whether the connected context is production-like.
@@ -53,33 +54,42 @@ func (a *session) layoutPolicyFrame(gtx C) {
 	sz := gtx.Constraints.Max
 	t := gtx.Dp(2)
 	c := pal.Err
+	if a.cornerRadius > 0 {
+		a.strokeWindow(gtx, c, t)
+		return
+	}
 	fillRect(gtx, c, image.Rect(0, 0, sz.X, t))
 	fillRect(gtx, c, image.Rect(0, sz.Y-t, sz.X, sz.Y))
 	fillRect(gtx, c, image.Rect(0, 0, t, sz.Y))
 	fillRect(gtx, c, image.Rect(sz.X-t, 0, sz.X, sz.Y))
 }
 
-// policyBadges draws PRODUCTION / READ-ONLY pills.
-func (a *session) policyBadges(gtx C) D {
+// policyBadges draws PRODUCTION / READ-ONLY pills, only their icons when compact.
+func (a *session) policyBadges(gtx C, compact bool) D {
 	if a.cluster == nil {
 		return D{}
 	}
-	th := a.th
+	pill := func(gtx C, bg colorNRGBA, icon *widget.Icon, text string) D {
+		return rbg(gtx, bg, 5, func(gtx C) D {
+			return insetHV(7, 2).Layout(gtx, func(gtx C) D {
+				if compact {
+					return mdi(gtx, icon, pal.OnAccent, 15)
+				}
+				return iconText(gtx, a.th, icon, 11, pal.OnAccent, text)
+			})
+		})
+	}
 	var ch []layout.FlexChild
 	if a.protected() {
 		ch = append(ch, layout.Rigid(func(gtx C) D {
 			return layout.Inset{Right: 6}.Layout(gtx, func(gtx C) D {
-				return rbg(gtx, pal.Err, 5, func(gtx C) D {
-					return insetHV(7, 2).Layout(gtx, func(gtx C) D { return iconText(gtx, th, icWarning, 11, pal.OnAccent, "PRODUCTION") })
-				})
+				return pill(gtx, pal.Err, icWarning, "PRODUCTION")
 			})
 		}))
 	}
 	if a.readOnly() {
 		ch = append(ch, layout.Rigid(func(gtx C) D {
-			return rbg(gtx, pal.Warn, 5, func(gtx C) D {
-				return insetHV(7, 2).Layout(gtx, func(gtx C) D { return iconText(gtx, th, icLock, 11, pal.OnAccent, "READ-ONLY") })
-			})
+			return pill(gtx, pal.Warn, icLock, "READ-ONLY")
 		}))
 	}
 	if len(ch) == 0 {
