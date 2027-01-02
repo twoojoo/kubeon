@@ -61,7 +61,7 @@ func TestPing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Pinger{clt}
+	p := &Pinger{clt: clt}
 	for c, alive := range map[int]bool{200: true, 403: true, 401: false, 500: false} {
 		code = c
 		if err := p.Ping(context.Background()); (err == nil) != alive {

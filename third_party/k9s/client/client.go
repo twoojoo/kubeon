@@ -200,8 +200,9 @@ func (a *APIClient) CanI(ns string, gvr *GVR, name string, verbs []string) (auth
 			)
 		}
 		if err != nil {
+			// kubeon: a failed request (timeout, slow credential plugin) is no
+			// verdict. Cached, it denies the access until the entry expires.
 			clog.Warn("Auth request failed", slogs.Error, err)
-			a.cache.Add(key, false, cacheExpiry)
 			return auth, err
 		}
 		if !resp.Status.Allowed {
@@ -280,7 +281,10 @@ func (a *APIClient) ValidNamespaceNames() (NamespaceNames, error) {
 
 	ok, err := a.CanI(ClusterScope, NsGVR, "", ListAccess)
 	if !ok || err != nil {
-		a.cache.Add(cacheNSKey, NamespaceNames{}, cacheExpiry)
+		// kubeon: only remember a real denial (CanI caches those alone)
+		if _, denied := a.cache.Get(makeCacheKey(ClusterScope, NsGVR, "", ListAccess)); denied {
+			a.cache.Add(cacheNSKey, NamespaceNames{}, cacheExpiry)
+		}
 		return nil, fmt.Errorf("user not authorized to list all namespaces")
 	}
 

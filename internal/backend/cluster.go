@@ -110,6 +110,10 @@ func Connect(kubeconfig, kctx string) (*Cluster, error) {
 		p.Timeout = c.Timeout
 		return p
 	}
+	// before any request, whose timeout would run while the user logs in
+	if err := authenticate(pinned); err != nil {
+		return nil, fmt.Errorf("connect %q: %w", ctxName, err)
+	}
 	conn, err := client.InitConnection(cfg, slog.Default())
 	if err != nil && (conn == nil || !conn.ConnectionOK()) {
 		return nil, fmt.Errorf("connect %q: %w", ctxName, err)
