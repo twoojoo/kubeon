@@ -5,7 +5,7 @@ package site
 const (
 	name    = "Kubeon"
 	tagline = "A fast, native, open-source Kubernetes IDE"
-	summary = "Kubeon is a free, open-source (GPL-3.0) Kubernetes IDE for Linux, Windows and macOS, written in Go " +
+	summary = "Kubeon (pronounced koo-bee-on) is a free, open-source (GPL-3.0) Kubernetes IDE for Linux, Windows and macOS, written in Go " +
 		"with a GPU-rendered native UI on top of the k9s engine: no Electron, no account, nothing installed in the cluster. " +
 		"Live resource tables, logs, pod shells, port-forwards, Helm, XRay, YAML editing with diff review and an optional AI assistant."
 )

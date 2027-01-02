@@ -14,9 +14,10 @@
 
 </div>
 
-Kubeon draws the engine of [k9s](https://github.com/derailed/k9s) in a desktop window: the same columns,
-filters and keys, plus a mouse, tabs, several clusters at once and editors. It is written in Go with a
-GPU-rendered [Gio](https://gioui.org) UI: no Electron, no account, nothing to install in the cluster.
+Kubeon (pronounced *koo-bee-on*) draws the engine of [k9s](https://github.com/derailed/k9s) in a desktop
+window: the same columns, filters and keys, plus a mouse, tabs, several clusters at once and editors. It is
+written in Go with a GPU-rendered [Gio](https://gioui.org) UI: no Electron, no account, nothing to install
+in the cluster.
 
 ![A crashing pod in Kubeon: its previous logs, the one-line fix reviewed as a diff, and the new pod running](docs/img/demo.gif)
 
@@ -90,7 +91,8 @@ The [reference](docs/reference.md) has the details of each.
 
 Lens Desktop checked on 2026-12-31 ([pricing](https://lenshq.io/pricing), [docs](https://docs.lenshq.io/)).
 Lens is a trademark of Mirantis, Inc. Kubeon is an independent project, not affiliated with, endorsed by or
-sponsored by Mirantis. Other product names belong to their respective owners.
+sponsored by Mirantis. It is not affiliated with KubeOne (Kubermatic) or KubeOn (UnitVane) either. Other
+product names belong to their respective owners.
 
 ## Build from source
 
